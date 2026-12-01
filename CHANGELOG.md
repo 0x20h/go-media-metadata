@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Fixed
+
+- `SetCaptureDate`: a DateTimeDigitized with the capture date's clock time
+  but no offset tag (cameras often write OffsetTimeOriginal alone) counts
+  as equal to the old capture date and moves with it. Only one whose
+  clock time differs (a scan's date) stays.
+
 ## v0.2.9 (2026-12-01)
 
 No breaking changes.
