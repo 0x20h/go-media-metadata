@@ -20,7 +20,10 @@
   fields and their values, so a caller sees disagreements before writing
   (#232). `CaptureDateEdit` and `CaptureDateVideoEdit` give the edit
   itself, for a caller to add its other changes (keywords, a title, a
-  place) and plan the whole at once.
+  place) and plan the whole at once. A date whose offset isn't known (a
+  clock time) keeps each field's own offset, where it has one, with the
+  new clock time in that zone; a movie header then takes the Keys date's
+  offset for its UTC time.
 
 ### Added
 

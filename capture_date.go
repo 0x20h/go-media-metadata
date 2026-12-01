@@ -167,28 +167,40 @@ func CaptureDateEdit(src io.ReaderAt, size int64, d Date) (MetadataEdit, []Captu
 		}
 	}
 	nd := d
+	// Exif's two dates share one offset choice: DateTimeOriginal's.
+	exifD := d
 	for _, h := range have {
+		if h.Field == FieldExifDateTimeOriginal {
+			exifD = keepOffset(d, h.Date)
+		}
+	}
+	exifTime = exifD.Time
+	for _, h := range have {
+		// A clock time keeps the field's own offset where it has one.
+		fd := keepOffset(d, h.Date)
 		switch h.Field {
 		case FieldExifDateTimeOriginal:
 			e := setExif()
-			e.DateTimeOriginal, e.OffsetKnown = &exifTime, d.OffsetKnown
+			e.DateTimeOriginal, e.OffsetKnown = &exifTime, exifD.OffsetKnown
+			fd = exifD
 		case FieldExifDateTimeDigitized:
 			if old == nil || !sameCaptureDate(h.Date, *old) {
 				continue
 			}
 			e := setExif()
-			e.DateTimeDigitized, e.OffsetKnown = &exifTime, d.OffsetKnown
+			e.DateTimeDigitized, e.OffsetKnown = &exifTime, exifD.OffsetKnown
+			fd = exifD
 		case FieldXMPDateCreated:
-			setXMP().DateCreated = &nd
+			setXMP().DateCreated = &fd
 		case FieldXMPCreateDate:
-			setXMP().CreateDate = &nd
+			setXMP().CreateDate = &fd
 		case FieldXMPDateTimeOriginal:
-			setXMP().DateTimeOriginal = &nd
+			setXMP().DateTimeOriginal = &fd
 		case FieldIPTCDateCreated:
-			edit.IPTC = &IPTCEdit{DateCreated: &nd}
+			edit.IPTC = &IPTCEdit{DateCreated: &fd}
 		}
-		if !sameCaptureDate(h.Date, d) {
-			changes = append(changes, CaptureDateChange{Field: h.Field, Before: h.Date, After: d})
+		if !sameCaptureDate(h.Date, fd) {
+			changes = append(changes, CaptureDateChange{Field: h.Field, Before: h.Date, After: fd})
 		}
 	}
 	if old == nil {
@@ -335,19 +347,29 @@ func CaptureDateVideoEdit(src io.ReaderAt, size int64, d Date) (VideoEdit, []Cap
 	edit := VideoEdit{Created: &t, capture: &nd}
 	var changes []CaptureDateChange
 	var x XMPEdit
+	// The movie header takes the Keys date's offset for a clock time
+	// (applyVideoEdit does the same).
+	mvhdD := d
 	for _, h := range have {
+		if h.Field == FieldQuickTimeKeysCreationDate {
+			mvhdD = keepOffset(d, h.Date)
+		}
+	}
+	for _, h := range have {
+		fd := keepOffset(d, h.Date)
 		switch h.Field {
 		case FieldQuickTimeMovieHeader:
 			edit.captureMvhd = true
+			fd = Date{Time: mvhdD.Time.UTC(), OffsetKnown: true, Precision: PrecisionSecond}
 		case FieldXMPDateCreated:
-			x.DateCreated = &nd
+			x.DateCreated = &fd
 		case FieldXMPCreateDate:
-			x.CreateDate = &nd
+			x.CreateDate = &fd
 		case FieldXMPDateTimeOriginal:
-			x.DateTimeOriginal = &nd
+			x.DateTimeOriginal = &fd
 		}
-		if !sameCaptureDate(h.Date, d) {
-			changes = append(changes, CaptureDateChange{Field: h.Field, Before: h.Date, After: d})
+		if !sameCaptureDate(h.Date, fd) {
+			changes = append(changes, CaptureDateChange{Field: h.Field, Before: h.Date, After: fd})
 		}
 	}
 	if x != (XMPEdit{}) {
@@ -358,4 +380,21 @@ func CaptureDateVideoEdit(src io.ReaderAt, size int64, d Date) (VideoEdit, []Cap
 		changes = append(changes, CaptureDateChange{Field: FieldQuickTimeMovieHeader, After: d})
 	}
 	return edit, changes, nil
+}
+
+// keepOffset is d for a field whose value is old: a date whose offset
+// isn't known (a clock time) keeps old's offset where it had one, its
+// clock time in that zone, so a write doesn't drop a zone the file has;
+// any other is d.
+func keepOffset(d, old Date) Date {
+	if d.OffsetKnown || !old.OffsetKnown {
+		return d
+	}
+	// The offset itself, not a zone with rules: a date parsed in the
+	// machine's own zone would take that zone's offset for the new day.
+	_, off := old.Time.Zone()
+	t := d.Time
+	d.Time = time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), time.FixedZone("", off))
+	d.OffsetKnown = true
+	return d
 }

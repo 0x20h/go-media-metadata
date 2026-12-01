@@ -569,18 +569,26 @@ func applyVideoEdit(moov *qtNode, edit VideoEdit) error {
 		// SetCaptureDate: only the fields the movie has.
 		if keys != nil {
 			if old, ok := keys.text(keyCreated); ok {
-				if err := keys.set(keyCreated, formatLikeQT(old, *d)); err != nil {
+				if err := keys.set(keyCreated, formatLikeQT(old, inFieldZone(*d, old))); err != nil {
 					return err
 				}
 			}
 		}
 		if udta != nil {
 			if old, ok := udtaText(udta, "\xa9day"); ok {
-				setUdtaText(udta, "\xa9day", formatLikeQT(old, *d))
+				setUdtaText(udta, "\xa9day", formatLikeQT(old, inFieldZone(*d, old)))
 			}
 		}
 		if mvhd := moov.child(bmff.T("mvhd")); mvhd != nil && edit.captureMvhd {
-			setMvhdCreated(mvhd, d.Time)
+			// A clock time without an offset takes the Keys date's, where
+			// the movie has one; else it's taken as UTC.
+			at := d.Time
+			if keys != nil {
+				if old, ok := keys.text(keyCreated); ok {
+					at = inFieldZone(*d, old).Time
+				}
+			}
+			setMvhdCreated(mvhd, at)
 		}
 	} else if t := edit.Created; t != nil {
 		s := t.Format("2006-01-02T15:04:05-0700")
@@ -1172,4 +1180,15 @@ func formatLikeQT(old string, d Date) string {
 	default:
 		return d.Time.Format(base + "-0700")
 	}
+}
+
+// inFieldZone is d as a field whose date text is old takes it: a date
+// whose offset isn't known (a clock time) keeps the field's own offset
+// where it has one, its clock time put in that zone; any other as it is.
+func inFieldZone(d Date, old string) Date {
+	o, ok := parseQTDate(old)
+	if !ok {
+		return d
+	}
+	return keepOffset(d, o)
 }
