@@ -4,6 +4,24 @@
 
 ### Added
 
+- **Capture dates:** `SetCaptureDate` and `PlanCaptureDate` set a file's
+  capture date in every field it already has, so none disagrees
+  afterwards: Exif DateTimeOriginal (with its offset and sub-seconds), XMP
+  `photoshop:DateCreated`, `xmp:CreateDate` and `exif:DateTimeOriginal`,
+  IPTC Date Created; a movie's Keys creation date and `©day` (each in its
+  own offset form), its movie header's creation time (UTC) and its XMP
+  dates. A field the file doesn't have isn't added, except that a file
+  without any capture date gets its format's standard one: Exif
+  DateTimeOriginal for JPEG, HEIF and TIFF-based files, XMP
+  `photoshop:DateCreated` for PNG and WebP, the movie header's creation
+  time for a movie. Exif DateTimeDigitized is never added and is changed
+  only where it equalled the old capture date. Each returns the fields
+  changed, before and after. `CaptureDates` lists a file's capture date
+  fields and their values, so a caller sees disagreements before writing
+  (#232).
+
+### Added
+
 - `Camera.LensID`, `LensFocalMin`, `LensFocalMax` and `LensMaxAperture`:
   the lens a Canon camera identifies by number (its maker note's
   CameraSettings LensType, 0 without one or for 65535) with the lens's

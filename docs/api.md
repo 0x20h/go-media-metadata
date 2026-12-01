@@ -219,6 +219,32 @@ A write never leaves an old value in the file:
 - Inside Exif, a removed GPS position and IFDs that move are zeroed (see
   [exif](exif.md)).
 
+### A capture date everywhere: SetCaptureDate
+
+A file can carry its capture date in several fields, and readers pick
+different ones. `SetCaptureDate` (and `PlanCaptureDate`) writes one date
+into all of those the file has, so none disagrees afterwards, and
+returns each field it changed, before and after. `CaptureDates` lists the
+fields a file has and their values, so a caller can see a disagreement
+before writing.
+
+| Format | Fields updated where present | Standard field when there's none |
+|---|---|---|
+| JPEG, HEIF, TIFF-based | Exif DateTimeOriginal (offset, sub-seconds), XMP `photoshop:DateCreated`, `xmp:CreateDate`, `exif:DateTimeOriginal`, IPTC Date Created (JPEG) | Exif DateTimeOriginal, with OffsetTimeOriginal when the offset is known |
+| PNG, WebP | the same, where the file has them | XMP `photoshop:DateCreated` |
+| QuickTime, MP4 | Keys `com.apple.quicktime.creationdate` and user data `©day` (each in its own offset form), the movie header's creation time (UTC), the XMP packet's dates | the movie header's creation time |
+
+- A field the file doesn't have isn't added (beyond the standard one for
+  a file with no capture date at all).
+- Exif DateTimeDigitized means when the image was digitized (a scan's
+  date): it's never added, and changed only where it equalled the old
+  capture date.
+- In a movie, the track and media headers' times and every duration stay
+  as they are. A date without a known offset goes into the movie header
+  as if it were UTC.
+- The write is the usual one: lossless, the image data untouched, read
+  back before it's planned.
+
 ## Errors
 
 | Error | Meaning |
