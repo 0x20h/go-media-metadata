@@ -239,11 +239,22 @@ before writing.
 - Exif DateTimeDigitized means when the image was digitized (a scan's
   date): it's never added, and changed only where it equalled the old
   capture date.
+- A date whose offset isn't known (a clock time) keeps the offset each
+  field has, its new clock time in that zone: Exif's OffsetTimeOriginal
+  stays, a movie's Keys date keeps its offset. A field without an offset
+  gets the clock time alone.
+  The offset is kept as it is, not the zone's rules: a date moved across a
+  daylight-saving change keeps the old offset (+02:00 in winter, say), as
+  a camera's clock, which doesn't follow DST, would have it.
 - In a movie, the track and media headers' times and every duration stay
-  as they are. A date without a known offset goes into the movie header
-  as if it were UTC.
+  as they are. The movie header (UTC) takes the Keys date's offset for a
+  clock time, else the clock time as UTC.
 - The write is the usual one: lossless, the image data untouched, read
   back before it's planned.
+- To write the date together with other changes in one plan, take the
+  edit from `CaptureDateEdit` (a `MetadataEdit`, for `PlanMetadata`) or
+  `CaptureDateVideoEdit` (a `VideoEdit`, for `PlanVideoMetadata`), add
+  the other changes to it, and leave its date fields as they are.
 
 ## Errors
 

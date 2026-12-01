@@ -193,7 +193,11 @@ func TestCaptureDateAgreesWithExifTool(t *testing.T) {
 		if err := os.WriteFile(p, out, 0o644); err != nil {
 			t.Fatal(err)
 		}
-		b, err := exec.Command(tool, "-j", "-G1", "-time:all", "-api", "QuickTimeUTC", "-d", "%Y-%m-%dT%H:%M:%S%z", p).Output()
+		cmd := exec.Command(tool, "-j", "-G1", "-time:all", "-api", "QuickTimeUTC", "-d", "%Y-%m-%dT%H:%M:%S%z", p)
+		// A date without an offset tag reads in the machine's zone: UTC
+		// here, so it compares as its clock time anywhere.
+		cmd.Env = append(os.Environ(), "TZ=UTC")
+		b, err := cmd.Output()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -217,5 +221,125 @@ func TestCaptureDateAgreesWithExifTool(t *testing.T) {
 				t.Errorf("%s: ExifTool's %s %q, want %v", name, tag, s, captureTestDate.Time)
 			}
 		}
+	}
+}
+
+// The date's edit combined with a caller's other changes in one plan:
+// every date field still gets the date, and the other changes are
+// written too.
+func TestCaptureDateEditCombined(t *testing.T) {
+	old := time.Date(2015, 6, 7, 8, 9, 10, 0, time.FixedZone("", 7200))
+	oldDate := Date{Time: old, OffsetKnown: true, Precision: PrecisionSecond}
+	var src bytes.Buffer
+	j := plainJPEG(t)
+	if err := SetMetadata(bytes.NewReader(j), int64(len(j)), &src, MetadataEdit{
+		Exif: &ExifEdit{DateTimeOriginal: &old, OffsetKnown: true},
+		XMP:  &XMPEdit{DateCreated: &oldDate},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	file := src.Bytes()
+	edit, changes, err := CaptureDateEdit(bytes.NewReader(file), int64(len(file)), captureTestDate)
+	if err != nil || len(changes) != 2 {
+		t.Fatalf("%d changes, %v", len(changes), err)
+	}
+	// The caller's own changes, on the same edit.
+	title, keywords := "Lake", []string{"walk", "morning"}
+	if edit.XMP == nil {
+		edit.XMP = &XMPEdit{}
+	}
+	edit.XMP.Title, edit.XMP.Keywords = &title, &keywords
+	var out bytes.Buffer
+	if err := SetMetadata(bytes.NewReader(file), int64(len(file)), &out, edit); err != nil {
+		t.Fatal(err)
+	}
+	got := fieldsOf(mustCaptureDates(t, out.Bytes()))
+	for _, f := range []string{FieldExifDateTimeOriginal, FieldXMPDateCreated} {
+		if !got[f].Time.Equal(captureTestDate.Time) {
+			t.Errorf("%s %v", f, got[f])
+		}
+	}
+	m, err := ReadAll(bytes.NewReader(out.Bytes()), int64(out.Len()))
+	if err != nil || m.XMP.Title != title || len(m.XMP.Keywords) != 2 {
+		t.Errorf("title %q keywords %v (%v)", m.XMP.Title, m.XMP.Keywords, err)
+	}
+	if _, _, err := CaptureDateEdit(bytes.NewReader(readFile(t, "testdata/video/keys.mov")), int64(len(readFile(t, "testdata/video/keys.mov"))), captureTestDate); err == nil {
+		t.Error("CaptureDateEdit took a movie")
+	}
+
+	// A movie: the date's edit with a title.
+	mov := readFile(t, "testdata/video/keys.mov")
+	vedit, vchanges, err := CaptureDateVideoEdit(bytes.NewReader(mov), int64(len(mov)), captureTestDate)
+	if err != nil || len(vchanges) != 1 || vchanges[0].Field != FieldQuickTimeKeysCreationDate {
+		t.Fatalf("%v, %v", vchanges, err)
+	}
+	vedit.Title = &title
+	out.Reset()
+	if err := SetVideoMetadata(bytes.NewReader(mov), int64(len(mov)), &out, vedit); err != nil {
+		t.Fatal(err)
+	}
+	vgot := fieldsOf(mustCaptureDates(t, out.Bytes()))
+	if len(vgot) != 1 || !vgot[FieldQuickTimeKeysCreationDate].Time.Equal(captureTestDate.Time) {
+		t.Errorf("movie dates %v", vgot)
+	}
+	v, err := ReadVideo(bytes.NewReader(out.Bytes()), int64(out.Len()))
+	if err != nil || v.Title != title {
+		t.Errorf("movie title %q (%v)", v.Title, err)
+	}
+}
+
+func mustCaptureDates(t *testing.T, file []byte) []CaptureDate {
+	t.Helper()
+	ds, err := CaptureDates(bytes.NewReader(file), int64(len(file)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ds
+}
+
+// A clock time (its offset unknown) keeps the offset each field has: a
+// JPEG's OffsetTimeOriginal stays, with the new clock time; a movie's
+// Keys date keeps its offset (ReadVideo reads it), and the movie header
+// takes the matching UTC time.
+func TestCaptureDateClockTimeKeepsOffset(t *testing.T) {
+	clock := Date{Time: time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC), Precision: PrecisionSecond}
+	old := time.Date(2015, 6, 7, 8, 9, 10, 0, time.FixedZone("", 2*3600))
+	var src bytes.Buffer
+	j := plainJPEG(t)
+	if err := SetMetadata(bytes.NewReader(j), int64(len(j)), &src, MetadataEdit{
+		Exif: &ExifEdit{DateTimeOriginal: &old, OffsetKnown: true},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	changes, err := SetCaptureDate(bytes.NewReader(src.Bytes()), int64(src.Len()), &out, clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	x, err := ReadExif(bytes.NewReader(out.Bytes()), int64(out.Len()))
+	want := time.Date(2020, 1, 2, 3, 4, 5, 0, time.FixedZone("", 2*3600))
+	if err != nil || !x.OffsetKnown || !x.DateTimeOriginal.Equal(want) {
+		t.Errorf("Exif %v (offset known %v), want %v; %v", x.DateTimeOriginal, x.OffsetKnown, want, err)
+	}
+	if len(changes) != 1 || !changes[0].After.OffsetKnown || !changes[0].After.Time.Equal(want) {
+		t.Errorf("changes %+v", changes)
+	}
+
+	// keys-mvhd.mov: Keys "2025-05-04T13:14:15+02:00" and a movie header.
+	mov := readFile(t, "testdata/video/keys-mvhd.mov")
+	out.Reset()
+	if _, err := SetCaptureDate(bytes.NewReader(mov), int64(len(mov)), &out, clock); err != nil {
+		t.Fatal(err)
+	}
+	v, err := ReadVideo(bytes.NewReader(out.Bytes()), int64(out.Len()))
+	if err != nil || !v.OffsetKnown || !v.Created.Equal(want) {
+		t.Errorf("ReadVideo %v (offset known %v), want %v; %v", v.Created, v.OffsetKnown, want, err)
+	}
+	if !v.MovieCreated.Equal(want) {
+		t.Errorf("movie header %v, want %v", v.MovieCreated, want.UTC())
+	}
+	got := fieldsOf(mustCaptureDates(t, out.Bytes()))
+	if d := got[FieldQuickTimeKeysCreationDate]; !d.OffsetKnown || !d.Time.Equal(want) {
+		t.Errorf("Keys %+v", d)
 	}
 }

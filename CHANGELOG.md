@@ -22,7 +22,12 @@ No breaking changes.
   only where it equalled the old capture date. Each returns the fields
   changed, before and after. `CaptureDates` lists a file's capture date
   fields and their values, so a caller sees disagreements before writing
-  (#232).
+  (#232). `CaptureDateEdit` and `CaptureDateVideoEdit` give the edit
+  itself, for a caller to add its other changes (keywords, a title, a
+  place) and plan the whole at once (#236). A date whose offset isn't
+  known (a clock time) keeps each field's own offset, where it has one,
+  with the new clock time in that zone; a movie header then takes the
+  Keys date's offset for its UTC time (#237).
 - **Canon lens id:** `Camera.LensID`, `LensFocalMin`, `LensFocalMax` and `LensMaxAperture`:
   the lens a Canon camera identifies by number (its maker note's
   CameraSettings LensType, 0 without one or for 65535) with the lens's
