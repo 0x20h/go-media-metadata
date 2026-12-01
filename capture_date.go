@@ -184,7 +184,7 @@ func CaptureDateEdit(src io.ReaderAt, size int64, d Date) (MetadataEdit, []Captu
 			e.DateTimeOriginal, e.OffsetKnown = &exifTime, exifD.OffsetKnown
 			fd = exifD
 		case FieldExifDateTimeDigitized:
-			if old == nil || !sameCaptureDate(h.Date, *old) {
+			if old == nil || !sameCaptureMoment(h.Date, *old) {
 				continue
 			}
 			e := setExif()
@@ -235,6 +235,20 @@ func SetCaptureDate(src io.ReaderAt, size int64, dst io.Writer, d Date) ([]Captu
 // without an offset) and both know their offset or neither does.
 func sameCaptureDate(a, b Date) bool {
 	return a.OffsetKnown == b.OffsetKnown && a.Time.Equal(b.Time)
+}
+
+// sameCaptureMoment is whether two dates are the same moment as far as
+// both tell: the same instant where both know their offset, else the same
+// clock time (to the second). Cameras write DateTimeOriginal and
+// DateTimeDigitized with one clock time but often an offset for the first
+// alone.
+func sameCaptureMoment(a, b Date) bool {
+	if a.OffsetKnown && b.OffsetKnown {
+		return a.Time.Equal(b.Time)
+	}
+	x, y := a.Time, b.Time
+	return x.Year() == y.Year() && x.YearDay() == y.YearDay() && x.Hour() == y.Hour() &&
+		x.Minute() == y.Minute() && x.Second() == y.Second()
 }
 
 // movieCaptureDates lists a movie's capture date fields: the Keys

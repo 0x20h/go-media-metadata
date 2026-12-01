@@ -343,3 +343,35 @@ func TestCaptureDateClockTimeKeepsOffset(t *testing.T) {
 		t.Errorf("Keys %+v", d)
 	}
 }
+
+// A digitized date with the capture date's clock time but no offset tag
+// (cameras write OffsetTimeOriginal alone) is the same moment: it moves
+// with the date. One a different clock time (a scan's) stays.
+func TestCaptureDateDigitizedWithoutOffset(t *testing.T) {
+	old := time.Date(2025, 4, 12, 10, 0, 0, 0, time.FixedZone("", 5*3600+1800))
+	j := plainJPEG(t)
+	var src bytes.Buffer
+	// DateTimeOriginal with an offset; DateTimeDigitized the same clock
+	// time, written without one.
+	if err := SetMetadata(bytes.NewReader(j), int64(len(j)), &src, MetadataEdit{
+		Exif: &ExifEdit{DateTimeOriginal: &old, OffsetKnown: true},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	clock := time.Date(2025, 4, 12, 10, 0, 0, 0, time.UTC)
+	var both bytes.Buffer
+	if err := SetMetadata(bytes.NewReader(src.Bytes()), int64(src.Len()), &both, MetadataEdit{
+		Exif: &ExifEdit{DateTimeDigitized: &clock},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	x, _ := ReadExif(bytes.NewReader(both.Bytes()), int64(both.Len()))
+	if !x.OffsetKnown || x.DigitizedOffsetKnown || x.DateTimeDigitized.IsZero() {
+		t.Fatalf("the test file: %+v", x)
+	}
+	out, changed, _ := setCapture(t, both.Bytes())
+	y, _ := ReadExif(bytes.NewReader(out), int64(len(out)))
+	if !y.DateTimeDigitized.Equal(y.DateTimeOriginal) || len(changed) != 2 {
+		t.Errorf("digitized %v, original %v, changed %v: want it moved with the date", y.DateTimeDigitized, y.DateTimeOriginal, changed)
+	}
+}
