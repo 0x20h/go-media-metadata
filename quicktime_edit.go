@@ -1106,14 +1106,32 @@ func (k *keysNode) text(name string) (string, bool) {
 		return "", false
 	}
 	it := k.item(i)
-	if it == nil || !it.parsed() {
+	if it == nil {
 		return "", false
 	}
-	data := it.child(bmff.T("data"))
-	if data == nil {
-		return "", false
+	var p []byte
+	if it.raw != nil {
+		// An item as read: its first data box.
+		boxes, err := bmff.ParseBoxes(it.raw, 0, int64(len(it.raw)))
+		if err != nil || len(boxes) != 1 {
+			return "", false
+		}
+		kids, err := bmff.ParseBoxes(it.raw, boxes[0].Body(), boxes[0].End())
+		if err != nil {
+			return "", false
+		}
+		d, ok := bmff.Find(kids, bmff.T("data"))
+		if !ok {
+			return "", false
+		}
+		p = it.raw[d.Body():d.End()]
+	} else {
+		data := it.child(bmff.T("data"))
+		if data == nil {
+			return "", false
+		}
+		p = data.payload()
 	}
-	p := data.payload()
 	if len(p) < 8 || binary.BigEndian.Uint32(p)&0xFFFFFF != 1 {
 		return "", false
 	}
