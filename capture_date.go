@@ -93,23 +93,56 @@ func imageCaptureDates(m Metadata) []CaptureDate {
 //     equals the old capture date (it means when the image was digitized,
 //     a scan's date, say).
 //
-// It returns the plan and every field it changes, before and after.
+// It returns the plan and every field it changes, before and after. A
+// movie's is planned as CaptureDateVideoEdit describes; to combine the
+// date with other changes in one plan, take the edit from CaptureDateEdit
+// or CaptureDateVideoEdit and add them to it.
 func PlanCaptureDate(src io.ReaderAt, size int64, d Date) (*Plan, []CaptureDateChange, error) {
+	if detectFormat(src, size) == formatMovie {
+		edit, changes, err := CaptureDateVideoEdit(src, size, d)
+		if err != nil {
+			return nil, nil, err
+		}
+		p, err := PlanVideoMetadata(src, size, edit)
+		if err != nil {
+			return nil, nil, err
+		}
+		return p, changes, nil
+	}
+	edit, changes, err := CaptureDateEdit(src, size, d)
+	if err != nil {
+		return nil, nil, err
+	}
+	p, err := PlanMetadata(src, size, edit)
+	if err != nil {
+		return nil, nil, err
+	}
+	return p, changes, nil
+}
+
+// CaptureDateEdit is the edit PlanCaptureDate plans for an image (see
+// there), and the fields it changes, before and after: a MetadataEdit with
+// only the date fields set. A caller adds its other changes (keywords, a
+// title, a place) to the same edit's Exif, XMP and IPTC parts, creating
+// them where nil, and plans the whole with PlanMetadata. Its date fields
+// are to be left as they are. A movie gives an error: see
+// CaptureDateVideoEdit.
+func CaptureDateEdit(src io.ReaderAt, size int64, d Date) (MetadataEdit, []CaptureDateChange, error) {
+	var edit MetadataEdit
 	if d.Time.IsZero() {
-		return nil, nil, fmt.Errorf("mediameta: a capture date without a time")
+		return edit, nil, fmt.Errorf("mediameta: a capture date without a time")
 	}
 	if d.Precision == 0 {
 		d.Precision = PrecisionSecond
 	}
 	if detectFormat(src, size) == formatMovie {
-		return planMovieCaptureDate(src, size, d)
+		return edit, nil, fmt.Errorf("%w: a movie's capture date is CaptureDateVideoEdit's", ErrUnsupported)
 	}
 	m, err := ReadAll(src, size)
 	if err != nil {
-		return nil, nil, err
+		return edit, nil, err
 	}
 	have := imageCaptureDates(m)
-	var edit MetadataEdit
 	var changes []CaptureDateChange
 	exifTime := d.Time
 	setExif := func() *ExifEdit {
@@ -170,11 +203,7 @@ func PlanCaptureDate(src io.ReaderAt, size int64, d Date) (*Plan, []CaptureDateC
 			changes = append(changes, CaptureDateChange{Field: FieldExifDateTimeOriginal, After: d})
 		}
 	}
-	p, err := PlanMetadata(src, size, edit)
-	if err != nil {
-		return nil, nil, err
-	}
-	return p, changes, nil
+	return edit, changes, nil
 }
 
 // SetCaptureDate writes to dst the file in src with its capture date set
@@ -278,17 +307,28 @@ func parseQTDate(s string) (Date, bool) {
 	return Date{}, false
 }
 
-// planMovieCaptureDate is PlanCaptureDate for a movie: the Keys creation
+// CaptureDateVideoEdit is the edit PlanCaptureDate plans for a movie, and
+// the fields it changes, before and after: the Keys creation
 // date and ©day where the movie has them (each in its own offset form),
 // the movie header's creation time where it isn't 0, the XMP packet's
 // dates it has; a movie without any gets the movie header's creation
 // time, its format's standard field. The track headers' times and every
 // duration are left as they are. A date without a known offset is written
 // to the movie header as if it were UTC.
-func planMovieCaptureDate(src io.ReaderAt, size int64, d Date) (*Plan, []CaptureDateChange, error) {
+//
+// A caller may add other changes (a place, a title) to the edit and plan
+// the whole with PlanVideoMetadata; its Created is to be left as it is,
+// since the edit carries how the date is written.
+func CaptureDateVideoEdit(src io.ReaderAt, size int64, d Date) (VideoEdit, []CaptureDateChange, error) {
+	if d.Time.IsZero() {
+		return VideoEdit{}, nil, fmt.Errorf("mediameta: a capture date without a time")
+	}
+	if d.Precision == 0 {
+		d.Precision = PrecisionSecond
+	}
 	have, err := movieCaptureDates(src, size)
 	if err != nil {
-		return nil, nil, err
+		return VideoEdit{}, nil, err
 	}
 	t := d.Time
 	nd := d
@@ -317,9 +357,5 @@ func planMovieCaptureDate(src io.ReaderAt, size int64, d Date) (*Plan, []Capture
 		edit.captureMvhd = true
 		changes = append(changes, CaptureDateChange{Field: FieldQuickTimeMovieHeader, After: d})
 	}
-	p, err := PlanVideoMetadata(src, size, edit)
-	if err != nil {
-		return nil, nil, err
-	}
-	return p, changes, nil
+	return edit, changes, nil
 }

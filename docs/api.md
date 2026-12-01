@@ -244,6 +244,10 @@ before writing.
   as if it were UTC.
 - The write is the usual one: lossless, the image data untouched, read
   back before it's planned.
+- To write the date together with other changes in one plan, take the
+  edit from `CaptureDateEdit` (a `MetadataEdit`, for `PlanMetadata`) or
+  `CaptureDateVideoEdit` (a `VideoEdit`, for `PlanVideoMetadata`), add
+  the other changes to it, and leave its date fields as they are.
 
 ## Errors
 

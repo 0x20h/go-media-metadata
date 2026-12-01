@@ -18,7 +18,9 @@
   only where it equalled the old capture date. Each returns the fields
   changed, before and after. `CaptureDates` lists a file's capture date
   fields and their values, so a caller sees disagreements before writing
-  (#232).
+  (#232). `CaptureDateEdit` and `CaptureDateVideoEdit` give the edit
+  itself, for a caller to add its other changes (keywords, a title, a
+  place) and plan the whole at once.
 
 ### Added
 
