@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## v0.2.9 (2026-12-01)
+
+No breaking changes.
+
 ### Added
 
 - **Capture dates:** `SetCaptureDate` and `PlanCaptureDate` set a file's
@@ -20,14 +24,11 @@
   fields and their values, so a caller sees disagreements before writing
   (#232). `CaptureDateEdit` and `CaptureDateVideoEdit` give the edit
   itself, for a caller to add its other changes (keywords, a title, a
-  place) and plan the whole at once. A date whose offset isn't known (a
-  clock time) keeps each field's own offset, where it has one, with the
-  new clock time in that zone; a movie header then takes the Keys date's
-  offset for its UTC time.
-
-### Added
-
-- `Camera.LensID`, `LensFocalMin`, `LensFocalMax` and `LensMaxAperture`:
+  place) and plan the whole at once (#236). A date whose offset isn't
+  known (a clock time) keeps each field's own offset, where it has one,
+  with the new clock time in that zone; a movie header then takes the
+  Keys date's offset for its UTC time (#237).
+- **Canon lens id:** `Camera.LensID`, `LensFocalMin`, `LensFocalMax` and `LensMaxAperture`:
   the lens a Canon camera identifies by number (its maker note's
   CameraSettings LensType, 0 without one or for 65535) with the lens's
   focal range and widest f-number from the same CameraSettings, in JPEG,
@@ -40,6 +41,13 @@
 - A Canon maker note's values stored outside their entry (its LensModel,
   0x0095) are read in CR2 and other TIFF-based RAW files too, and a
   CR3's maker note (CMT3) is read.
+
+### Behaviour worth knowing
+
+- `Camera` has four new fields (`LensID`, `LensFocalMin`, `LensFocalMax`,
+  `LensMaxAperture`); code that compares whole structs sees them.
+- `ReadAll` may give a Canon CR2's or CR3's maker-note lens model where it
+  gave none before.
 
 ## v0.2.8 (2026-11-21)
 
