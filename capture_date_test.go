@@ -193,7 +193,11 @@ func TestCaptureDateAgreesWithExifTool(t *testing.T) {
 		if err := os.WriteFile(p, out, 0o644); err != nil {
 			t.Fatal(err)
 		}
-		b, err := exec.Command(tool, "-j", "-G1", "-time:all", "-api", "QuickTimeUTC", "-d", "%Y-%m-%dT%H:%M:%S%z", p).Output()
+		cmd := exec.Command(tool, "-j", "-G1", "-time:all", "-api", "QuickTimeUTC", "-d", "%Y-%m-%dT%H:%M:%S%z", p)
+		// A date without an offset tag reads in the machine's zone: UTC
+		// here, so it compares as its clock time anywhere.
+		cmd.Env = append(os.Environ(), "TZ=UTC")
+		b, err := cmd.Output()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -291,4 +295,51 @@ func mustCaptureDates(t *testing.T, file []byte) []CaptureDate {
 		t.Fatal(err)
 	}
 	return ds
+}
+
+// A clock time (its offset unknown) keeps the offset each field has: a
+// JPEG's OffsetTimeOriginal stays, with the new clock time; a movie's
+// Keys date keeps its offset (ReadVideo reads it), and the movie header
+// takes the matching UTC time.
+func TestCaptureDateClockTimeKeepsOffset(t *testing.T) {
+	clock := Date{Time: time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC), Precision: PrecisionSecond}
+	old := time.Date(2015, 6, 7, 8, 9, 10, 0, time.FixedZone("", 2*3600))
+	var src bytes.Buffer
+	j := plainJPEG(t)
+	if err := SetMetadata(bytes.NewReader(j), int64(len(j)), &src, MetadataEdit{
+		Exif: &ExifEdit{DateTimeOriginal: &old, OffsetKnown: true},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	changes, err := SetCaptureDate(bytes.NewReader(src.Bytes()), int64(src.Len()), &out, clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	x, err := ReadExif(bytes.NewReader(out.Bytes()), int64(out.Len()))
+	want := time.Date(2020, 1, 2, 3, 4, 5, 0, time.FixedZone("", 2*3600))
+	if err != nil || !x.OffsetKnown || !x.DateTimeOriginal.Equal(want) {
+		t.Errorf("Exif %v (offset known %v), want %v; %v", x.DateTimeOriginal, x.OffsetKnown, want, err)
+	}
+	if len(changes) != 1 || !changes[0].After.OffsetKnown || !changes[0].After.Time.Equal(want) {
+		t.Errorf("changes %+v", changes)
+	}
+
+	// keys-mvhd.mov: Keys "2025-05-04T13:14:15+02:00" and a movie header.
+	mov := readFile(t, "testdata/video/keys-mvhd.mov")
+	out.Reset()
+	if _, err := SetCaptureDate(bytes.NewReader(mov), int64(len(mov)), &out, clock); err != nil {
+		t.Fatal(err)
+	}
+	v, err := ReadVideo(bytes.NewReader(out.Bytes()), int64(out.Len()))
+	if err != nil || !v.OffsetKnown || !v.Created.Equal(want) {
+		t.Errorf("ReadVideo %v (offset known %v), want %v; %v", v.Created, v.OffsetKnown, want, err)
+	}
+	if !v.MovieCreated.Equal(want) {
+		t.Errorf("movie header %v, want %v", v.MovieCreated, want.UTC())
+	}
+	got := fieldsOf(mustCaptureDates(t, out.Bytes()))
+	if d := got[FieldQuickTimeKeysCreationDate]; !d.OffsetKnown || !d.Time.Equal(want) {
+		t.Errorf("Keys %+v", d)
+	}
 }
