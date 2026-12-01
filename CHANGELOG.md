@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## v0.2.10 (2026-12-01)
+
+No breaking changes.
+
 ### Fixed
 
 - `SetCaptureDate`: a DateTimeDigitized with the capture date's clock time
