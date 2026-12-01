@@ -243,6 +243,9 @@ before writing.
   field has, its new clock time in that zone: Exif's OffsetTimeOriginal
   stays, a movie's Keys date keeps its offset. A field without an offset
   gets the clock time alone.
+  The offset is kept as it is, not the zone's rules: a date moved across a
+  daylight-saving change keeps the old offset (+02:00 in winter, say), as
+  a camera's clock, which doesn't follow DST, would have it.
 - In a movie, the track and media headers' times and every duration stay
   as they are. The movie header (UTC) takes the Keys date's offset for a
   clock time, else the clock time as UTC.
