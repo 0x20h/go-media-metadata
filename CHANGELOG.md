@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Fixed
+
+- `ReadAll` reads a QuickTime or MP4 movie's XMP (#240). `Metadata.XMP`
+  and `Errors.XMP` are filled as for an image, and so are
+  `PersonInImage`, `Regions` and `MicrosoftRegions`. Title, Description,
+  Keywords and Rating fall back to the XMP's where the movie's own tags
+  have none, as its date and GPS already did. Before, people and face
+  regions written with `VideoEdit.XMP` didn't come back through
+  `ReadAll`. `ReadVideo` is unchanged.
+
 ## v0.2.10 (2026-12-01)
 
 No breaking changes.

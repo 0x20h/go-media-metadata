@@ -57,6 +57,14 @@ func TestReadAllEqualsSeparateCalls(t *testing.T) {
 			if o, _ := ReadOrientation(r, n); m.Orientation != o {
 				t.Errorf("%s: orientation %d, ReadOrientation %d", path, m.Orientation, o)
 			}
+			// A QuickTime or MP4 movie's XMP, as ReadXMP reads it (#240).
+			var xmp XMP
+			if packet, err := ReadXMP(r, n); err == nil && packet != nil {
+				xmp, _ = ParseXMP(packet)
+			}
+			if !reflect.DeepEqual(m.XMP, xmp) {
+				t.Errorf("%s: XMP %+v, ReadXMP %+v", path, m.XMP, xmp)
+			}
 			continue
 		}
 		if x, err := ReadExif(r, n); err == nil && !reflect.DeepEqual(m.Exif, x) {
@@ -115,6 +123,45 @@ func TestReadAllSummary(t *testing.T) {
 	m.summarize()
 	if m.Description != "gif comment" {
 		t.Errorf("description %q", m.Description)
+	}
+}
+
+// A movie's XMP (#240): ReadAll has it, its people and regions, and its
+// text where the movie's own tags have none; the movie's own text first.
+func TestReadAllMovieXMP(t *testing.T) {
+	src := readFile(t, "testdata/video/xmp.mp4") // XMP dc:title "Madrid"
+	m, err := ReadAll(bytes.NewReader(src), int64(len(src)))
+	if err != nil || m.Errors.Err() != nil {
+		t.Fatal(err, m.Errors.Err())
+	}
+	if m.XMP.Title != "Madrid" || m.Title != "Madrid" {
+		t.Errorf("XMP title %q, title %q, want Madrid", m.XMP.Title, m.Title)
+	}
+
+	people, keywords, rating := []string{"Ann"}, []string{"harbour"}, 4
+	description := "XMP description"
+	regions := &Regions{AppliedTo: Dimensions{W: 64, H: 48, Unit: "pixel"},
+		List: []Region{{Name: "Ann", Type: "Face", X: 0.5, Y: 0.5, W: 0.2, H: 0.2, Unit: "normalized"}}}
+	title := "Movie title"
+	var buf bytes.Buffer
+	edit := VideoEdit{Title: &title, XMP: &XMPEdit{PersonInImage: &people, Regions: regions,
+		Description: &description, Keywords: &keywords, Rating: &rating}}
+	if err := SetVideoMetadata(bytes.NewReader(src), int64(len(src)), &buf, edit); err != nil {
+		t.Fatal(err)
+	}
+	out := buf.Bytes()
+	m, err = ReadAll(bytes.NewReader(out), int64(len(out)))
+	if err != nil || m.Errors.Err() != nil {
+		t.Fatal(err, m.Errors.Err())
+	}
+	if !reflect.DeepEqual(m.PersonInImage, people) || m.Regions == nil || len(m.Regions.List) != 1 || m.Regions.List[0].Name != "Ann" {
+		t.Errorf("people %v, regions %+v", m.PersonInImage, m.Regions)
+	}
+	// The movie's own title before the XMP's; the rest from the XMP.
+	if m.Title != title || m.XMP.Title != "Madrid" || m.Description != description ||
+		!reflect.DeepEqual(m.Keywords, keywords) || !m.HasRating || m.Rating != 4 {
+		t.Errorf("title %q (XMP %q), description %q, keywords %v, rating %d %v",
+			m.Title, m.XMP.Title, m.Description, m.Keywords, m.Rating, m.HasRating)
 	}
 }
 
