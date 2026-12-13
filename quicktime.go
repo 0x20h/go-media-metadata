@@ -122,12 +122,20 @@ const unixEpochQT = (66*365 + 17) * 86400
 // bytes). It reads box headers and the few small boxes the fields come
 // from: not the media data, and not the sample tables.
 func ReadVideo(r io.ReaderAt, size int64) (Video, error) {
-	return readVideoTop(r, size, nil)
+	return readVideoTop(r, size, nil, nil)
+}
+
+// movieXMPOut is where readVideoTop puts a QuickTime or MP4 movie's XMP
+// packet (nil without one) and its read error, for ReadAll.
+type movieXMPOut struct {
+	packet []byte
+	err    error
 }
 
 // readVideoTop is ReadVideo of a movie whose top-level boxes a caller has
 // read already (strictly, as bmff.ReadBoxes reads them); nil reads them.
-func readVideoTop(r io.ReaderAt, size int64, top []bmff.Box) (Video, error) {
+// With xmpOut, a QuickTime or MP4 movie's XMP packet is read into it.
+func readVideoTop(r io.ReaderAt, size int64, top []bmff.Box, xmpOut *movieXMPOut) (Video, error) {
 	var v Video
 	if size < 8 {
 		return v, errNotQuickTime
@@ -236,6 +244,9 @@ func readVideoTop(r io.ReaderAt, size int64, top []bmff.Box) (Video, error) {
 	}
 	// Canon's tags come after the user data's.
 	udta.merge(canon)
+	if xmpOut != nil {
+		xmpOut.packet, xmpOut.err = movieXMP(r, size, top, udta)
+	}
 
 	// The movie's XMP, read only when the fields before it are missing.
 	// Each source parsed once, in order; the movie's XMP read only when

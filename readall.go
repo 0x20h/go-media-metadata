@@ -40,14 +40,15 @@ type Metadata struct {
 	// Title, Description, Keywords and Rating: each from the first of the
 	// file's XMP, its IPTC-IIM, its Exif (XPTitle; ImageDescription, else
 	// XPComment, else XPSubject; XPKeywords split at ";") and, for a GIF,
-	// its comment (the description). For a movie, Video's.
+	// its comment (the description). For a movie, Video's, else (each
+	// on its own) its XMP's.
 	Title, Description string
 	Keywords           []string
 	Rating             int
 	HasRating          bool
 
 	// Regions and PersonInImage are the XMP's face regions and the people
-	// shown.
+	// shown; a QuickTime or MP4 movie's XMP's too.
 	Regions       *Regions
 	PersonInImage []string
 	// MicrosoftRegions are the XMP's Microsoft Photo people regions
@@ -62,7 +63,8 @@ type Metadata struct {
 	Video *Video
 
 	// Exif, XMP and IPTC are the standards as parsed, empty where the file
-	// has none or one that couldn't be read (see Errors).
+	// has none or one that couldn't be read (see Errors). For a movie,
+	// XMP is a QuickTime or MP4 movie's packet (as ReadXMP reads it).
 	// PNG is a PNG's own text metadata (its Title, Description and
 	// Creation Time text chunks, its tIME), zero for other formats. Title and Description
 	// fall back to it after XMP, IPTC and Exif.
@@ -245,7 +247,8 @@ func (m *Metadata) summarize() {
 	m.ContentIdentifier = e.ContentIdentifier
 }
 
-// readAllVideo is ReadAll of a movie or a transport stream: ReadVideo's.
+// readAllVideo is ReadAll of a movie or a transport stream: ReadVideo's,
+// and a QuickTime or MP4 movie's XMP.
 func readAllVideo(r io.ReaderAt, size int64, kind format, top []bmff.Box) (Metadata, error) {
 	m := Metadata{Format: "QuickTime"}
 	switch kind {
@@ -262,11 +265,16 @@ func readAllVideo(r io.ReaderAt, size int64, kind format, top []bmff.Box) (Metad
 	case formatMPEGPS:
 		m.Format = "MPEG-PS"
 	}
-	v, err := readVideoTop(r, size, top)
+	var mx movieXMPOut
+	v, err := readVideoTop(r, size, top, &mx)
 	if err != nil {
 		m.Errors.Video = err
 		return m, nil
 	}
+	if mx.packet != nil && mx.err == nil {
+		m.XMP, mx.err = ParseXMP(mx.packet)
+	}
+	m.Errors.XMP = mx.err
 	m.Video = &v
 	if !v.Created.IsZero() {
 		m.Taken = Taken{Date{Time: v.Created, OffsetKnown: v.OffsetKnown, Precision: PrecisionSecond}, SourceMovie}
@@ -277,8 +285,19 @@ func readAllVideo(r io.ReaderAt, size int64, kind format, top []bmff.Box) (Metad
 	if v.Width > 0 && v.Height > 0 {
 		m.Size = ImageSize{Width: v.Width, Height: v.Height, Orientation: v.Orientation}
 	}
-	m.Title, m.Description, m.Keywords = v.Title, v.Description, v.Keywords
+	// The movie's own text, else its XMP's (as Created and GPS fall back
+	// to it).
+	x := m.XMP
+	m.Title, m.Description = firstOf(v.Title, x.Title), firstOf(v.Description, x.Description)
+	m.Keywords = v.Keywords
+	if m.Keywords == nil {
+		m.Keywords = x.Keywords
+	}
 	m.Rating, m.HasRating = v.Rating, v.HasRating
+	if !m.HasRating {
+		m.Rating, m.HasRating = x.Rating, x.HasRating
+	}
+	m.Regions, m.PersonInImage, m.MicrosoftRegions = x.Regions, x.PersonInImage, x.MicrosoftRegions
 	m.ContentIdentifier = v.ContentIdentifier
 	return m, nil
 }
