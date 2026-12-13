@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## v0.2.11 (2026-12-13)
+
+No breaking changes.
+
 ### Fixed
 
 - `ReadAll` reads a QuickTime or MP4 movie's XMP (#240). `Metadata.XMP`
