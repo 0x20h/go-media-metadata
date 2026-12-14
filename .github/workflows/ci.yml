@@ -98,6 +98,14 @@ jobs:
           - FuzzParseXMPLenient
           - FuzzParseXMPReadMode
           - FuzzOrientationAnyFormat
+          - FuzzAVIEdit
+          - FuzzHashImageDataAVI
+          - FuzzRewriteMovie
+          - FuzzParseExif
+        # Targets outside the root package: their package as pkg.
+        include:
+          - target: FuzzParseBoxes
+            pkg: internal/bmff
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6
@@ -106,7 +114,7 @@ jobs:
       # 2 minutes per target on a pull request, 10 on main, 30 nightly.
       # A failing input is minimized for at most 10 s: left unbounded, the
       # minimizing can take the rest of the run, which then looks stalled.
-      - run: go test -run '^$' -fuzz '^${{ matrix.target }}$' -fuzztime ${{ github.event_name == 'pull_request' && '2m' || github.event_name == 'schedule' && '30m' || '10m' }} -fuzzminimizetime 10s .
+      - run: go test -run '^$' -fuzz '^${{ matrix.target }}$' -fuzztime ${{ github.event_name == 'pull_request' && '2m' || github.event_name == 'schedule' && '30m' || '10m' }} -fuzzminimizetime 10s ./${{ matrix.pkg || '.' }}
       # A failing input is written under testdata/fuzz/<target>/: keep the
       # new ones, so the failure can be reproduced (go test -run
       # <target>/<name>) and the input committed as a regression test.
@@ -114,7 +122,7 @@ jobs:
         if: failure()
         run: |
           mkdir -p "$RUNNER_TEMP/fuzz-inputs"
-          git ls-files --others --exclude-standard -z -- 'testdata/fuzz/${{ matrix.target }}/' |
+          git ls-files --others --exclude-standard -z -- '${{ matrix.pkg || '.' }}/testdata/fuzz/${{ matrix.target }}/' |
             xargs -0 -r cp --parents -t "$RUNNER_TEMP/fuzz-inputs"
       - uses: actions/upload-artifact@v4
         if: failure()
