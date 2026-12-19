@@ -144,13 +144,14 @@ func stcoOf(t *testing.T, file []byte) [][]uint32 {
 
 // A reference movie rewritten: chunks in this file still point at the
 // same bytes, chunks in other files keep their offsets byte for byte,
-// and the title reads as before.
+// and the title reads as before. (The other files' offsets are past this
+// file's end: TestRewriteReferenceMovieIntoThisFile.)
 func TestRewriteReferenceMovies(t *testing.T) {
 	media := make([]byte, 600)
 	for i := range media {
 		media[i] = byte(i * 7)
 	}
-	external := refTrack{handler: "vide", drefs: []bool{false}, descs: []uint16{1}, runs: [][2]uint32{{1, 1}}, chunks: []uint32{1000, 90000}}
+	external := refTrack{handler: "vide", drefs: []bool{false}, descs: []uint16{1}, runs: [][2]uint32{{1, 1}}, chunks: []uint32{100000, 90000}}
 	internal := refTrack{handler: "soun", drefs: []bool{true}, descs: []uint16{1}, runs: [][2]uint32{{1, 1}}, chunks: []uint32{0, 300}}
 	mixed := refTrack{handler: "vide", drefs: []bool{true, false}, descs: []uint16{1, 2},
 		runs: [][2]uint32{{1, 1}, {2, 2}, {3, 1}}, chunks: []uint32{100, 777777, 400}}
@@ -220,6 +221,30 @@ func TestVideoEditReferenceMovie(t *testing.T) {
 	}
 	if got[0][0] == want[0][0] || !bytes.Equal(src[want[0][0]:want[0][0]+16], out.Bytes()[got[0][0]:got[0][0]+16]) {
 		t.Errorf("the chunk in this file: %d, was %d", got[0][0], want[0][0])
+	}
+}
+
+// A chunk in another file whose offset points into this file is refused
+// where the rewrite moves this file's bytes: the offset stays, the bytes
+// under it don't (HashImageData reads them, and so would a player taking
+// the chunk to be here). A movie already so isn't rewritten, and passes.
+func TestRewriteReferenceMovieIntoThisFile(t *testing.T) {
+	media := make([]byte, 600)
+	external := refTrack{handler: "vide", drefs: []bool{false}, descs: []uint16{1}, runs: [][2]uint32{{1, 1}}, chunks: []uint32{1000}}
+	internal := refTrack{handler: "soun", drefs: []bool{true}, descs: []uint16{1}, runs: [][2]uint32{{1, 1}}, chunks: []uint32{0, 300}}
+	src := refMovie(media, external, internal)
+	if int64(len(src)) <= 1000 {
+		t.Fatalf("the fixture is %d bytes: the chunk at 1000 isn't in it", len(src))
+	}
+	for _, opts := range []RewriteOptions{{}, {StripMetadata: true}} {
+		if _, err := PlanRewriteMovie(bytes.NewReader(src), int64(len(src)), opts); !errors.Is(err, ErrUnsupported) {
+			t.Errorf("%+v: %v, want ErrUnsupported", opts, err)
+		}
+	}
+	first := refMovie(nil, external)
+	p, err := PlanRewriteMovie(bytes.NewReader(first), int64(len(first)), RewriteOptions{})
+	if err != nil || !p.InPlace || len(p.Patches) != 0 {
+		t.Errorf("moov first already: %+v, %v", p, err)
 	}
 }
 

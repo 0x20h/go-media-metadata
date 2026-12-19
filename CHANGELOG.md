@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### Fixed
+
+- `PlanRewriteMovie` (and `RewriteMovie`) refuse, with `ErrUnsupported`,
+  a movie whose image data the rewrite would change: a video or sound
+  chunk outside every `mdat` that runs past the box holding it, into
+  bytes the rewrite moves or leaves out. Before, such a malformed movie
+  was rewritten with a different `HashImageData`. It's the image data
+  guard metadata writes already apply. Found by `FuzzRewriteMovie`.
+- `PlanRewriteMovie` (and `RewriteMovie`) refuse, with `ErrUnsupported`,
+  a reference movie with a chunk in another file whose offset points
+  into this file, where the rewrite moves this file's bytes. The offset
+  stays and the bytes under it don't: `HashImageData` changed, and a
+  player that takes the chunk to be in this file (a data reference that
+  names the wrong file) would read other bytes. A chunk in another file
+  at an offset past this file's end rewrites as before. Found by
+  `FuzzRewriteMovie`.
+
 ## v0.2.11 (2026-12-13)
 
 No breaking changes.

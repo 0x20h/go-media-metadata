@@ -214,7 +214,7 @@ func TestMovieImageRangesMatchHash(t *testing.T) {
 		got := mergeRanges(movieImageRanges(bytes.NewReader(file), n))
 		// A fragmented movie's samples are in its fragments, not in moov's
 		// tables: neither finds any.
-		fragmented := strings.HasSuffix(p, "/frag.mp4")
+		fragmented := filepath.Base(p) == "frag.mp4"
 		if want := mergeRanges(hashed); !slices.Equal(got, want) || len(want) == 0 && !fragmented {
 			t.Errorf("%s: guard %v, hash %v", p, got, want)
 		}

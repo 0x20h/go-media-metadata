@@ -80,7 +80,9 @@ func RewriteMovie(src io.ReaderAt, size int64, dst io.Writer, opts RewriteOption
 // A movie that is already so (and opts change nothing) gives an in-place
 // plan without patches. Refused, with ErrUnsupported: fragments or a
 // segment index before moov, a segment index over boxes that would move
-// apart, sample auxiliary offsets in moov (saio), media in
+// apart, sample auxiliary offsets in moov (saio), image data that the
+// rewrite would change (a chunk over boxes that move apart or are left
+// out: see imageguard.go), media in
 // other files whose chunks can't be told apart (see chunk_locality.go), a movie box over 64 MB, a top-level meta box (with
 // item locations) that would move and isn't stripped; with ErrMalformed: a chunk
 // offset outside the boxes kept. A file that isn't a movie gives
@@ -120,6 +122,10 @@ func PlanRewriteMovie(src io.ReaderAt, size int64, opts RewriteOptions) (*Plan, 
 	if _, err := src.ReadAt(old, moovBox.Offset); err != nil {
 		return nil, fmt.Errorf("%w: reading the movie box: %v", ErrMalformed, err)
 	}
+	// The image data as declared, before the rewrite changes the movie
+	// box: a chunk outside every mdat that runs past the box holding it
+	// takes in bytes the rewrite moves or leaves out.
+	ranges := movieImageRangesIn(top, old)
 	moov, err := parseQTNode(old, 0)
 	if err != nil {
 		return nil, err
@@ -235,7 +241,17 @@ func PlanRewriteMovie(src io.ReaderAt, size int64, opts RewriteOptions) (*Plan, 
 		if !changed && bytes.Equal(moov.encode(), old) {
 			return (&spliceEdit{}).plan(src, size), nil
 		}
-		return rewritePlan(src, size, top, mi, ftyp, keep, moov.encode(), frag...)
+		p, err := rewritePlan(src, size, top, mi, ftyp, keep, moov.encode(), frag...)
+		if err != nil {
+			return nil, err
+		}
+		if err := guardPlan(p, ranges); err != nil {
+			return nil, err
+		}
+		if err := guardOtherFiles(tables, max(size, p.NewSize)); err != nil {
+			return nil, err
+		}
+		return p, nil
 	}
 	return nil, fmt.Errorf("%w: chunk offsets that don't settle", ErrUnsupported)
 }
@@ -297,6 +313,23 @@ func rewritePlan(src io.ReaderAt, size int64, top []bmff.Box, mi, ftyp int, keep
 		p.InPlace, p.Patches, p.moves = false, nil, true
 	}
 	return p, nil
+}
+
+// guardOtherFiles refuses a rewrite where a chunk in another file has an
+// offset that points into this file (end: the larger of its sizes before
+// and after). Its offset stays as it is while this file's bytes move:
+// HashImageData, which reads every chunk from this file, would read
+// other bytes there, and so would a player that takes the chunk to be in
+// this file after all (a data reference that names this file wrongly).
+func guardOtherFiles(tables []*chunkTable, end int64) error {
+	for _, t := range tables {
+		for j, v := range t.offsets {
+			if t.inFile != nil && !t.inFile[j] && v < end {
+				return fmt.Errorf("%w: a chunk in another file at offset %d, in this file's bytes the rewrite moves", ErrUnsupported, v)
+			}
+		}
+	}
+	return nil
 }
 
 // mapOffset is where an offset into a kept box lands: in the same place
