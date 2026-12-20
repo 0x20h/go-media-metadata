@@ -122,10 +122,6 @@ func PlanRewriteMovie(src io.ReaderAt, size int64, opts RewriteOptions) (*Plan, 
 	if _, err := src.ReadAt(old, moovBox.Offset); err != nil {
 		return nil, fmt.Errorf("%w: reading the movie box: %v", ErrMalformed, err)
 	}
-	// The image data as declared, before the rewrite changes the movie
-	// box: a chunk outside every mdat that runs past the box holding it
-	// takes in bytes the rewrite moves or leaves out.
-	ranges := movieImageRangesIn(top, old)
 	moov, err := parseQTNode(old, 0)
 	if err != nil {
 		return nil, err
@@ -140,6 +136,15 @@ func PlanRewriteMovie(src io.ReaderAt, size int64, opts RewriteOptions) (*Plan, 
 	tables, err := chunkTables(moov)
 	if err != nil {
 		return nil, err
+	}
+	// The image data as declared, from the movie box as read (the edits
+	// copy what they change): a chunk outside every mdat that runs past
+	// the box holding it takes in bytes the rewrite moves or leaves out.
+	// A chunk in an mdat is cut at its end and moves with it, so a movie
+	// whose chunks all are isn't walked again.
+	var ranges [][2]int64
+	if chunkOutsideMdat(top, tables) {
+		ranges = movieImageRangesIn(top, old)
 	}
 	if opts.ZeroTimes {
 		changed = zeroMovieTimes(moov) || changed
@@ -313,6 +318,23 @@ func rewritePlan(src io.ReaderAt, size int64, top []bmff.Box, mi, ftyp int, keep
 		p.InPlace, p.Patches, p.moves = false, nil, true
 	}
 	return p, nil
+}
+
+// chunkOutsideMdat reports whether one of the tables' chunks starts
+// outside every mdat's payload.
+func chunkOutsideMdat(top []bmff.Box, tables []*chunkTable) bool {
+	for _, t := range tables {
+	chunks:
+		for _, v := range t.offsets {
+			for _, b := range top {
+				if b.Type == bmff.T("mdat") && v >= b.Body() && v < b.End() {
+					continue chunks
+				}
+			}
+			return true
+		}
+	}
+	return false
 }
 
 // guardOtherFiles refuses a rewrite where a chunk in another file has an
