@@ -115,14 +115,15 @@ the first of these, with the source it came from:
 3. XMP `exif:DateTimeOriginal`
 4. XMP `photoshop:DateCreated`
 5. XMP `xmp:CreateDate`
-6. IPTC 2:55 Date Created with 2:60 Time Created
+6. IPTC 2:55 Date Created with 2:60 Time Created (JPEG and PNG)
+7. Exif IFD0 `DateTime` as a last resort
 
 This follows the Metadata Working Group's order for the capture date,
 Exif first, with the creation dates after it: a date that says when the
 file was made is a better guess than none. The result is a `Date` with its
 precision and whether an offset was known. Each date is taken as its source
 gives it, so a later source doesn't add an offset an earlier one lacks.
-`ReadTaken` stops at the Exif when that has a date. A file without any
+`ReadTaken` stops at Exif when it has DateTimeOriginal or DateTimeDigitized. A file without any
 date gives `SourceNone` and no error. The tests check the result against
 ExifTool's values on every corpus file.
 

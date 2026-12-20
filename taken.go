@@ -129,7 +129,7 @@ func ReadTaken(r io.ReaderAt, size int64) (Taken, error) {
 		}
 	}
 	var i IPTC
-	if isJPEG(r, size) {
+	if isJPEG(r, size) || isPNG(r, size) {
 		if iim, err := ReadIPTC(r, size); err != nil {
 			keep(err)
 		} else if iim != nil {
