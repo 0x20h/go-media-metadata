@@ -14,6 +14,12 @@
 
 ### Fixed
 
+- An XMP packet followed by bytes after its xpacket end instruction (a
+  NUL terminator, as some phones write a HEIF XMP item) reads without a
+  repair, and an edit no longer fails on it (#254). What follows the end
+  instruction isn't part of the packet (XMP Part 1 7.3.2). Reads ignore
+  it, and writes keep it as it was. A HEIF file's other XMP items, such
+  as a gain map's, stay byte for byte.
 - `PlanRewriteMovie` (and `RewriteMovie`) refuse, with `ErrUnsupported`,
   a movie whose image data the rewrite would change: a video or sound
   chunk outside every `mdat` that runs past the box holding it, into
