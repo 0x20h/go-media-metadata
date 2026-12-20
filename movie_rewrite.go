@@ -253,9 +253,6 @@ func PlanRewriteMovie(src io.ReaderAt, size int64, opts RewriteOptions) (*Plan, 
 		if err := guardPlan(p, ranges); err != nil {
 			return nil, err
 		}
-		if err := guardOtherFiles(tables, max(size, p.NewSize)); err != nil {
-			return nil, err
-		}
 		return p, nil
 	}
 	return nil, fmt.Errorf("%w: chunk offsets that don't settle", ErrUnsupported)
@@ -335,23 +332,6 @@ func chunkOutsideMdat(top []bmff.Box, tables []*chunkTable) bool {
 		}
 	}
 	return false
-}
-
-// guardOtherFiles refuses a rewrite where a chunk in another file has an
-// offset that points into this file (end: the larger of its sizes before
-// and after). Its offset stays as it is while this file's bytes move:
-// HashImageData, which reads every chunk from this file, would read
-// other bytes there, and so would a player that takes the chunk to be in
-// this file after all (a data reference that names this file wrongly).
-func guardOtherFiles(tables []*chunkTable, end int64) error {
-	for _, t := range tables {
-		for j, v := range t.offsets {
-			if t.inFile != nil && !t.inFile[j] && v < end {
-				return fmt.Errorf("%w: a chunk in another file at offset %d, in this file's bytes the rewrite moves", ErrUnsupported, v)
-			}
-		}
-	}
-	return nil
 }
 
 // mapOffset is where an offset into a kept box lands: in the same place
