@@ -14,6 +14,33 @@ import (
 	"time"
 )
 
+func TestMetadataGPSRemovalScope(t *testing.T) {
+	gps := &GPS{Latitude: 12.34, Longitude: 56.78}
+	file := sequential(t, jpegFiles(t)["photo little"], MetadataEdit{
+		Exif: &ExifEdit{GPS: gps}, XMP: &XMPEdit{GPS: gps},
+	})
+	for _, both := range []bool{false, true} {
+		edit := MetadataEdit{Exif: &ExifEdit{RemoveGPS: true}}
+		if both {
+			edit.XMP = &XMPEdit{RemoveGPS: true}
+		}
+		var dst bytes.Buffer
+		if err := SetMetadata(bytes.NewReader(file), int64(len(file)), &dst, edit); err != nil {
+			t.Fatal(err)
+		}
+		m, err := ReadAll(bytes.NewReader(dst.Bytes()), int64(dst.Len()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := m.Errors.Err(); err != nil {
+			t.Fatal(err)
+		}
+		if m.Exif.GPS != nil || (m.XMP.GPS == nil) != both || (m.GPS == nil) != both {
+			t.Errorf("remove both = %t: Exif GPS %v, XMP GPS %v, summary GPS %v", both, m.Exif.GPS, m.XMP.GPS, m.GPS)
+		}
+	}
+}
+
 // combinedEdits are combined edits: every part, and one part alone.
 func combinedEdits(jpeg bool) map[string]MetadataEdit {
 	d := time.Date(2031, 7, 8, 9, 10, 11, 0, time.FixedZone("", 2*3600))
