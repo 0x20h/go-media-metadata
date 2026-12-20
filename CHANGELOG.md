@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Changed
+
+- **`HashImageData` of a QuickTime reference movie** (#246): chunks
+  whose data reference names another file are no longer hashed, because
+  they aren't this file's image data. Before, they were read from this
+  file at their offsets, which point into the other file. The hash of
+  such a movie changes once. Movies whose media is all in the file (nearly
+  all) hash as before. The image data guard's walk skips them the same
+  way.
+
 ### Fixed
 
 - `PlanRewriteMovie` (and `RewriteMovie`) refuse, with `ErrUnsupported`,
@@ -10,6 +20,11 @@
   bytes the rewrite moves or leaves out. Before, such a malformed movie
   was rewritten with a different `HashImageData`. It's the image data
   guard metadata writes already apply. Found by `FuzzRewriteMovie`.
+- `RewriteMovie` and `SetVideoMetadata` of a reference movie keep its
+  `HashImageData` when they move this file's bytes (#246). A data
+  reference entry that says another file but names none (no location) is
+  refused, with `ErrUnsupported`: where its chunks are can't be told.
+  Found by `FuzzRewriteMovie`.
 
 ## v0.2.11 (2026-12-13)
 

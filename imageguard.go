@@ -135,6 +135,13 @@ func trackChunkRanges(ranges [][2]int64, moov []byte, trak bmff.Box, top []bmff.
 	if chunks == 0 || sizes.n == 0 || len(perChunk) < 8 {
 		return ranges
 	}
+	// Chunks in another file, as HashImageData skips them.
+	var inFile []bool
+	if dinf, ok := child(minf, bmff.T("dinf")); ok && dinf.BodyLen() <= maxLeafBox {
+		if self, err := drefSelfContainedIn(moov[dinf.Body():dinf.End()]); err == nil && self != nil {
+			inFile, _ = chunkInFileOf(self, body(bmff.T("stsd")), perChunk, int(chunks))
+		}
+	}
 	runs := int(min(uint64(binary.BigEndian.Uint32(perChunk[4:])), uint64(len(perChunk)-8)/12))
 	sample, run := 0, 0
 	var per uint32
@@ -153,6 +160,9 @@ func trackChunkRanges(ranges [][2]int64, moov []byte, trak bmff.Box, top []bmff.
 		k := int(min(uint64(per), uint64(sizes.n-sample)))
 		n := sizes.sum(sample, k)
 		sample += k
+		if inFile != nil && !inFile[i] {
+			continue
+		}
 		if n <= 0 || off > math.MaxInt64 {
 			continue
 		}

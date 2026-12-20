@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"io"
 	"testing"
 
 	"github.com/0x20h/go-media-metadata/internal/bmff"
@@ -28,6 +29,8 @@ type refTrack struct {
 	runs    [][2]uint32
 	chunks  []uint32
 	noStsc  bool
+	// size, when set, is every sample's size (stsz), one sample a chunk.
+	size uint32
 }
 
 func (tr refTrack) encode(id uint32) []byte {
@@ -62,10 +65,14 @@ func (tr refTrack) encode(id uint32) []byte {
 		offs = append(offs, be32(c)...)
 	}
 	stco := refBox("stco", be32(0), be32(uint32(len(tr.chunks))), offs)
+	var stsz []byte
+	if tr.size > 0 {
+		stsz = refBox("stsz", be32(0), be32(tr.size), be32(uint32(len(tr.chunks))))
+	}
 	tkhd := refBox("tkhd", []byte{0, 0, 0, 7}, make([]byte, 8), be32(id), make([]byte, 60), be32(64<<16), be32(48<<16))
 	mdhd := refBox("mdhd", be32(0), be32(0), be32(0), be32(600), be32(600), make([]byte, 4))
 	hdlr := refBox("hdlr", be32(0), []byte("mhlr"), []byte(tr.handler), make([]byte, 13))
-	minf := refBox("minf", refBox("dinf", dref), refBox("stbl", stsd, stsc, stco))
+	minf := refBox("minf", refBox("dinf", dref), refBox("stbl", stsd, stsc, stsz, stco))
 	return refBox("trak", tkhd, refBox("mdia", mdhd, hdlr, minf))
 }
 
@@ -252,5 +259,73 @@ func referenceMovieSeeds() [][]byte {
 		refMovie(media, refTrack{handler: "vide", drefs: []bool{true, false}, descs: []uint16{1, 2},
 			runs: [][2]uint32{{1, 1}, {2, 2}}, chunks: []uint32{8, 5000}}),
 		refMovie(nil, refTrack{handler: "vide", drefs: []bool{false}, descs: []uint16{1}, runs: [][2]uint32{{1, 1}}, chunks: []uint32{1000}}),
+	}
+}
+
+// A reference movie's image data is its chunks in this file (#246): a
+// chunk in another file is skipped, wherever its offset points, so a
+// rewrite or an edit that moves this file's bytes keeps the hash.
+func TestReferenceMovieImageData(t *testing.T) {
+	media := make([]byte, 600)
+	for i := range media {
+		media[i] = byte(i * 7)
+	}
+	// The chunk in another file at 40: inside this file too.
+	mixed := refTrack{handler: "vide", drefs: []bool{true, false}, descs: []uint16{1, 2},
+		runs: [][2]uint32{{1, 1}, {2, 2}, {3, 1}}, chunks: []uint32{100, 40, 400}, size: 50}
+	src := refMovie(media, mixed)
+	want := append(append([]byte(nil), media[100:150]...), media[400:450]...)
+	var got bytes.Buffer
+	if _, err := HashImageData(bytes.NewReader(src), int64(len(src)), &got); err != nil || !bytes.Equal(got.Bytes(), want) {
+		t.Fatalf("image data %d bytes, want this file's two chunks (%d bytes): %v", got.Len(), len(want), err)
+	}
+	if r := mergeRanges(movieImageRanges(bytes.NewReader(src), int64(len(src)))); len(r) != 2 {
+		t.Errorf("guard ranges %v, want this file's two chunks", r)
+	}
+	first := rewritten(t, src, RewriteOptions{})
+	if stcoOf(t, first)[0][1] != 40 {
+		t.Errorf("the chunk in another file moved: %v", stcoOf(t, first))
+	}
+	title := "A much longer title, so that moov grows and the media data moves"
+	var edited bytes.Buffer
+	if err := SetVideoMetadata(bytes.NewReader(first), int64(len(first)), &edited, VideoEdit{Title: &title}); err != nil {
+		t.Fatal(err)
+	}
+	for name, out := range map[string][]byte{"rewritten": first, "edited": edited.Bytes()} {
+		var h bytes.Buffer
+		if _, err := HashImageData(bytes.NewReader(out), int64(len(out)), &h); err != nil || !bytes.Equal(h.Bytes(), want) {
+			t.Errorf("%s: image data changed (%d bytes), %v", name, h.Len(), err)
+		}
+	}
+}
+
+// A data reference whose self-contained flag is clear but which names no
+// file (a url entry without a location) can't say where its chunks are:
+// a rewrite and an edit refuse the movie, and HashImageData reads its
+// chunks from this file, as before (#246).
+func TestDataReferenceNamingNoFile(t *testing.T) {
+	for _, name := range []string{"keys.mov", "titles.mp4"} {
+		src := readFile(t, "testdata/video/"+name)
+		var before bytes.Buffer
+		if _, err := HashImageData(bytes.NewReader(src), int64(len(src)), &before); err != nil {
+			t.Fatal(err)
+		}
+		b := append([]byte(nil), src...)
+		i := bytes.Index(b, []byte("url \x00\x00\x00\x01"))
+		if i < 0 {
+			t.Fatalf("%s: no self-contained url entry", name)
+		}
+		b[i+7] = 0
+		var after bytes.Buffer
+		if _, err := HashImageData(bytes.NewReader(b), int64(len(b)), &after); err != nil || !bytes.Equal(before.Bytes(), after.Bytes()) {
+			t.Errorf("%s: image data changed with the flag cleared: %v", name, err)
+		}
+		title := "A much longer title, so that moov grows and the media data moves"
+		if err := SetVideoMetadata(bytes.NewReader(b), int64(len(b)), io.Discard, VideoEdit{Title: &title}); !errors.Is(err, ErrUnsupported) {
+			t.Errorf("%s: edit %v, want ErrUnsupported", name, err)
+		}
+		if _, err := PlanRewriteMovie(bytes.NewReader(b), int64(len(b)), RewriteOptions{StripMetadata: true}); !errors.Is(err, ErrUnsupported) {
+			t.Errorf("%s: rewrite %v, want ErrUnsupported", name, err)
+		}
 	}
 }
