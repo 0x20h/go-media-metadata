@@ -406,3 +406,40 @@ func TestRealRAWAgreesWithExifTool(t *testing.T) {
 		})
 	}
 }
+
+// A Panasonic RW2's RawDataOffset identifies the entire suffix, without
+// a byte count. Neither the directory nor the padding belongs to the image.
+func TestRW2RawDataAcrossOrientationEdit(t *testing.T) {
+	const offset = 512
+	w := newRawLayout(binary.LittleEndian, []byte("IIU\x00\x00\x00\x00\x00"))
+	ifd := w.ifd(0, asciiEnt(0x010f, "Panasonic"), w.s(tagOrientation, 1), w.l(0x0118, offset))
+	header := w.finish(ifd)
+	payload := append(bytes.Repeat([]byte{0x23, 0x71, 0xff, 0x00}, 8192), 0x42)
+	file := append(append(header, make([]byte, offset-len(header))...), payload...)
+	check := func(data []byte, want Orientation) {
+		t.Helper()
+		r, n := bytes.NewReader(data), int64(len(data))
+		if got, err := ReadOrientation(r, n); err != nil || got != want {
+			t.Fatalf("orientation %v, %v, want %v", got, err, want)
+		}
+		var raw bytes.Buffer
+		count, err := HashImageData(r, n, &raw)
+		if err != nil || count != int64(len(payload)) || !bytes.Equal(raw.Bytes(), payload) {
+			t.Fatalf("HashImageData returned %d, %v, want the exact %d-byte payload", count, err, len(payload))
+		}
+	}
+	check(file, 1)
+	p, err := PlanOrientation(bytes.NewReader(file), int64(len(file)), 6)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !p.InPlace {
+		t.Fatal("expected an in-place orientation edit")
+	}
+	checkPlan(t, file, p)
+	out := written(t, p)
+	if !bytes.Equal(out[offset:], payload) {
+		t.Fatal("raw data changed")
+	}
+	check(out, 6)
+}
