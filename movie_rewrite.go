@@ -80,7 +80,9 @@ func RewriteMovie(src io.ReaderAt, size int64, dst io.Writer, opts RewriteOption
 // A movie that is already so (and opts change nothing) gives an in-place
 // plan without patches. Refused, with ErrUnsupported: fragments or a
 // segment index before moov, a segment index over boxes that would move
-// apart, sample auxiliary offsets in moov (saio), media in
+// apart, sample auxiliary offsets in moov (saio), image data that the
+// rewrite would change (a chunk over boxes that move apart or are left
+// out: see imageguard.go), media in
 // other files whose chunks can't be told apart (see chunk_locality.go), a movie box over 64 MB, a top-level meta box (with
 // item locations) that would move and isn't stripped; with ErrMalformed: a chunk
 // offset outside the boxes kept. A file that isn't a movie gives
@@ -134,6 +136,15 @@ func PlanRewriteMovie(src io.ReaderAt, size int64, opts RewriteOptions) (*Plan, 
 	tables, err := chunkTables(moov)
 	if err != nil {
 		return nil, err
+	}
+	// The image data as declared, from the movie box as read (the edits
+	// copy what they change): a chunk outside every mdat that runs past
+	// the box holding it takes in bytes the rewrite moves or leaves out.
+	// A chunk in an mdat is cut at its end and moves with it, so a movie
+	// whose chunks all are isn't walked again.
+	var ranges [][2]int64
+	if chunkOutsideMdat(top, tables) {
+		ranges = movieImageRangesIn(top, old)
 	}
 	if opts.ZeroTimes {
 		changed = zeroMovieTimes(moov) || changed
@@ -235,7 +246,14 @@ func PlanRewriteMovie(src io.ReaderAt, size int64, opts RewriteOptions) (*Plan, 
 		if !changed && bytes.Equal(moov.encode(), old) {
 			return (&spliceEdit{}).plan(src, size), nil
 		}
-		return rewritePlan(src, size, top, mi, ftyp, keep, moov.encode(), frag...)
+		p, err := rewritePlan(src, size, top, mi, ftyp, keep, moov.encode(), frag...)
+		if err != nil {
+			return nil, err
+		}
+		if err := guardPlan(p, ranges); err != nil {
+			return nil, err
+		}
+		return p, nil
 	}
 	return nil, fmt.Errorf("%w: chunk offsets that don't settle", ErrUnsupported)
 }
@@ -297,6 +315,23 @@ func rewritePlan(src io.ReaderAt, size int64, top []bmff.Box, mi, ftyp int, keep
 		p.InPlace, p.Patches, p.moves = false, nil, true
 	}
 	return p, nil
+}
+
+// chunkOutsideMdat reports whether one of the tables' chunks starts
+// outside every mdat's payload.
+func chunkOutsideMdat(top []bmff.Box, tables []*chunkTable) bool {
+	for _, t := range tables {
+	chunks:
+		for _, v := range t.offsets {
+			for _, b := range top {
+				if b.Type == bmff.T("mdat") && v >= b.Body() && v < b.End() {
+					continue chunks
+				}
+			}
+			return true
+		}
+	}
+	return false
 }
 
 // mapOffset is where an offset into a kept box lands: in the same place

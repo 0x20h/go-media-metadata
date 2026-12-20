@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Fixed
+
+- `PlanRewriteMovie` (and `RewriteMovie`) refuse, with `ErrUnsupported`,
+  a movie whose image data the rewrite would change: a video or sound
+  chunk outside every `mdat` that runs past the box holding it, into
+  bytes the rewrite moves or leaves out. Before, such a malformed movie
+  was rewritten with a different `HashImageData`. It's the image data
+  guard metadata writes already apply. Found by `FuzzRewriteMovie`.
+
 ## v0.2.11 (2026-12-13)
 
 No breaking changes.
