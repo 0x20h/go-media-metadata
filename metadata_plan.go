@@ -35,8 +35,8 @@ func SetMetadata(src io.ReaderAt, size int64, dst io.Writer, edit MetadataEdit) 
 // PNG, WebP or JPEG XL file in src (size bytes): the Exif part as planExifEdit,
 // the IPTC part as EditIPTC applied to the file's IPTC data, the XMP part
 // as planXMPEdit, in that order, each on the file the parts before it
-// make. Nothing is written until the plan is: either every part is
-// written or, on an error, none.
+// make. Planning must succeed for every part before
+// SetMetadata writes to dst. A write error can leave partial output.
 //
 // The plan is in place when every part is. Its patches are then every
 // byte any part changes, as the last part leaves it, so Apply on a copy
