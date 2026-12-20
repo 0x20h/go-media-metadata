@@ -28,7 +28,14 @@ func drefSelfContained(minf *qtNode) ([]bool, error) {
 	if dinf == nil {
 		return nil, nil
 	}
-	b := leafPayload(dinf)
+	return drefSelfContainedIn(leafPayload(dinf))
+}
+
+// drefSelfContainedIn is drefSelfContained of a dinf box's payload b. An
+// entry that says another file (the flag clear) but names none (no
+// location after its flags) is refused: where its chunks are can't be
+// told.
+func drefSelfContainedIn(b []byte) ([]bool, error) {
 	// The dref box in dinf.
 	at, end := -1, 0
 	for k := 0; k+8 <= len(b); {
@@ -60,6 +67,9 @@ func drefSelfContained(minf *qtNode) ([]bool, error) {
 				return nil, fmt.Errorf("%w: a data reference entry of %d bytes", ErrMalformed, n)
 			}
 			self := binary.BigEndian.Uint32(b[k+8:])&1 != 0
+			if !self && n == 12 {
+				return nil, fmt.Errorf("%w: a data reference to another file that names none", ErrUnsupported)
+			}
 			external = external || !self
 			if out != nil && i+1 < len(out) {
 				out[i+1] = self
@@ -87,6 +97,29 @@ func chunkInFile(minf, stbl *qtNode, count int) ([]bool, error) {
 	if err != nil || self == nil {
 		return nil, err
 	}
+	var stsd, stsc []byte
+	if n := stbl.child(bmff.T("stsd")); n != nil {
+		stsd = n.payload()
+		if stsd == nil {
+			stsd = []byte{}
+		}
+	}
+	if n := stbl.child(bmff.T("stsc")); n != nil {
+		stsc = n.payload()
+		if stsc == nil {
+			stsc = []byte{}
+		}
+	}
+	return chunkInFileOf(self, stsd, stsc, count)
+}
+
+// chunkInFileOf is chunkInFile of a track whose data references are self
+// (drefSelfContained), from its stsd and stsc payloads (nil for a box the
+// track hasn't).
+func chunkInFileOf(self []bool, stsd, stsc []byte, count int) ([]bool, error) {
+	if self == nil {
+		return nil, nil
+	}
 	external := false
 	for _, s := range self[1:] {
 		external = external || !s
@@ -99,11 +132,10 @@ func chunkInFile(minf, stbl *qtNode, count int) ([]bool, error) {
 	}
 	// Each sample description's data reference index (QuickTime and
 	// ISO/IEC 14496-12 SampleEntry: 6 reserved bytes, then the index).
-	stsd := stbl.child(bmff.T("stsd"))
 	if stsd == nil {
 		return nil, refused("without sample descriptions")
 	}
-	p := stsd.payload()
+	p := stsd
 	if len(p) < 8 {
 		return nil, refused("its sample descriptions cut short")
 	}
@@ -123,11 +155,10 @@ func chunkInFile(minf, stbl *qtNode, count int) ([]bool, error) {
 		ref[i+1] = r
 	}
 	// Each chunk's sample description, from stsc's runs.
-	stsc := stbl.child(bmff.T("stsc"))
 	if stsc == nil {
 		return nil, refused("without a sample-to-chunk table")
 	}
-	q := stsc.payload()
+	q := stsc
 	if len(q) < 8 {
 		return nil, refused("its sample-to-chunk table cut short")
 	}

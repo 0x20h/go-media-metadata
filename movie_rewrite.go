@@ -317,12 +317,16 @@ func rewritePlan(src io.ReaderAt, size int64, top []bmff.Box, mi, ftyp int, keep
 	return p, nil
 }
 
-// chunkOutsideMdat reports whether one of the tables' chunks starts
-// outside every mdat's payload.
+// chunkOutsideMdat reports whether one of the tables' chunks in this
+// file starts outside every mdat's payload. (A chunk in another file
+// isn't this file's image data.)
 func chunkOutsideMdat(top []bmff.Box, tables []*chunkTable) bool {
 	for _, t := range tables {
 	chunks:
-		for _, v := range t.offsets {
+		for j, v := range t.offsets {
+			if t.inFile != nil && !t.inFile[j] {
+				continue
+			}
 			for _, b := range top {
 				if b.Type == bmff.T("mdat") && v >= b.Body() && v < b.End() {
 					continue chunks

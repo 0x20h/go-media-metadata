@@ -705,7 +705,15 @@ func (h *rangeWriter) track(trak bmff.Box, mdats []bmff.Box) error {
 	if handler := string(hb[8:12]); handler != "vide" && handler != "soun" {
 		return nil
 	}
-	stbl, ok := path(trak, "mdia", "minf", "stbl")
+	minf, ok := path(trak, "mdia", "minf")
+	if !ok {
+		return nil
+	}
+	minfKids, err := bmff.ReadBoxes(h.r, minf.Body(), minf.End())
+	if err != nil {
+		return nil
+	}
+	stbl, ok := bmff.Find(minfKids, bmff.T("stbl"))
 	if !ok {
 		return nil
 	}
@@ -728,6 +736,17 @@ func (h *rangeWriter) track(trak bmff.Box, mdats []bmff.Box) error {
 	if offsets == nil || sizes.n == 0 || len(perChunk) < 8 {
 		return nil
 	}
+	// Chunks in another file (a reference movie's) aren't this file's
+	// image data: skipped. A track whose chunks can't be told apart is
+	// read as if every chunk were here, as before.
+	var inFile []bool
+	if dinf, ok := bmff.Find(minfKids, bmff.T("dinf")); ok {
+		if b, err := readBox(h.r, dinf, maxLeafBox); err == nil {
+			if self, err := drefSelfContainedIn(b); err == nil && self != nil {
+				inFile, _ = chunkInFileOf(self, read("stsd"), perChunk, len(offsets))
+			}
+		}
+	}
 	// stsc: runs of (first chunk, samples per chunk, description index).
 	runs := int(min(uint64(binary.BigEndian.Uint32(perChunk[4:])), uint64(len(perChunk)-8)/12))
 	sample, run := 0, 0
@@ -749,6 +768,9 @@ func (h *rangeWriter) track(trak bmff.Box, mdats []bmff.Box) error {
 			}
 		}
 		sample += k
+		if inFile != nil && !inFile[i] {
+			continue
+		}
 		end := h.size
 		for _, m := range mdats {
 			if int64(off) >= m.Body() && int64(off) < m.End() {
