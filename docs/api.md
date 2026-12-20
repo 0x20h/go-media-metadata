@@ -200,9 +200,9 @@ caller writes the file once, all or nothing:
   nothing: an in-place plan without patches.
 - **In place:** the plan is in place when every part is. Its patches then
   hold every byte any part changes, as the last part leaves it.
-- **Memory:** a part that changes the file's size is held in memory, the
-  file as it makes it, for the parts after it and for `WriteTo`. A part
-  in place is read through its patches, with no copy.
+- For an edit that cannot run in place, the planner buffers the resulting
+  file only if another part follows. The last part writes directly to the
+  destination. In-place parts are read through their patches.
 - **IPTC outside JPEG and PNG:** refused with `ErrUnsupported`. A PNG's
   IPTC is a raw profile text chunk (see [png-webp](png-webp.md)).
 

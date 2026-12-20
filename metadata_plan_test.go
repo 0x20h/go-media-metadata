@@ -249,3 +249,27 @@ func TestPlanMetadataWithExifTool(t *testing.T) {
 		}
 	}
 }
+
+// Planning the last edit must not stream the whole file into a throwaway buffer.
+func TestPlanMetadataDefersFinalWrite(t *testing.T) {
+	file := append(jpegFiles(t)["photo little"], make([]byte, 1<<20)...)
+	e := MetadataEdit{XMP: &XMPEdit{Title: ptr("New title")}}
+	src := &rangeLog{r: bytes.NewReader(file)}
+	p, err := PlanMetadata(src, int64(len(file)), e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.InPlace {
+		t.Fatal("expected a growing edit")
+	}
+	var read int64
+	for _, rg := range src.ranges {
+		read += rg[1]
+	}
+	if read >= int64(len(file)) {
+		t.Errorf("planning read %d bytes for %d-byte file", read, len(file))
+	}
+	if !bytes.Equal(written(t, p), sequential(t, file, e)) {
+		t.Fatal("planned output differs from sequential edits")
+	}
+}
