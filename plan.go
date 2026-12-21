@@ -11,8 +11,8 @@ import (
 	"github.com/0x20h/go-media-metadata/internal/bmff"
 )
 
-// ErrNotInPlace is returned by Plan.Apply for an edit that changes the
-// file's size: only Plan.WriteTo can make that file.
+// ErrNotInPlace is returned by Plan.Apply when the plan is not in place,
+// even if the file size stays the same. Use Plan.WriteTo instead.
 var ErrNotInPlace = errors.New("mediameta: the edit changes the file's size")
 
 // Patch replaces len(Data) bytes at Offset.
@@ -325,7 +325,7 @@ func inPlacePatches(metaAt int64, oldMeta, newMeta []byte, exif []patch) []Patch
 
 // Apply writes the patches to w, which must hold the bytes of the source,
 // e.g. a clone of it. It returns ErrNotInPlace when !p.InPlace, and
-// writes nothing then.
+// writes nothing then. A destination error can leave a partly patched copy.
 func (p *Plan) Apply(w io.WriterAt) error {
 	if !p.InPlace {
 		return ErrNotInPlace
@@ -344,8 +344,8 @@ func (p *Plan) Apply(w io.WriterAt) error {
 }
 
 // WriteTo streams the edited file to dst (io.WriterTo): NewSize bytes.
-// The source must not have changed since the plan was made. On an error
-// nothing useful has been written to dst.
+// The source must not have changed since the plan was made. On error,
+// the count includes bytes already written. Discard the partial output.
 func (p *Plan) WriteTo(dst io.Writer) (int64, error) {
 	if p.chain != nil {
 		return p.chain.WriteTo(dst)

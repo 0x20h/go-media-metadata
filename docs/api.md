@@ -188,7 +188,10 @@ func SetMetadata(src io.ReaderAt, size int64, dst io.Writer, edit MetadataEdit) 
 ```
 
 `PlanMetadata` plans one edit of a file in every standard it names, so a
-caller writes the file once, all or nothing:
+caller can validate all parts before writing. If planning fails,
+`SetMetadata` writes nothing to the destination. If writing fails,
+discard the partial output or partly patched copy and retry with a fresh
+destination.
 
 - **Parts run in order:** the Exif part (the file's Exif through
   `EditExif`), then the IPTC part (its IPTC-IIM data through `EditIPTC`),
@@ -277,12 +280,12 @@ before writing.
 | `ErrUnknownFormat` | the file is of no format the function takes: one this package doesn't read, or, for a function that takes one format (`ReadVideo`, `ReadPreviews`, `ReadEmbedded`), another |
 | `ErrMalformed` | the file breaks its own structure: a length past its container, a truncated header, too many segments, XML that doesn't parse |
 | `ErrUnsupported` | a structure this package can't change safely. The file is left as it is rather than risk a wrong result. |
-| `ErrNotInPlace` | `Plan.Apply` on a plan that changes the file's size |
+| `ErrNotInPlace` | `Plan.Apply` when `InPlace` is false, even if the size stays the same |
 | `ErrXMPRepaired` | from `ParseXMP` (and in `ReadAll`'s `Errors.XMP`), with the fields it read: a packet malformed only by characters XML doesn't allow, read leniently as ExifTool reads it (see [xmp](xmp.md)). Not a failure: the fields are good. |
 | `ErrOrientationInExif` | a `MetadataEdit` whose Exif part sets a HEIF image's orientation; use `SetOrientation` (see [heif](heif.md)) |
 
-Every error wraps one of these, with context, and its text starts
-"mediameta: ". Test for them with `errors.Is`.
+Test for these errors with `errors.Is`. A destination error can pass
+through unchanged, without a `mediameta:` prefix.
 
 ## Hostile input
 
