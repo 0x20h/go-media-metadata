@@ -206,9 +206,23 @@ caller writes the file once, all or nothing:
 - **IPTC outside JPEG and PNG:** refused with `ErrUnsupported`. A PNG's
   IPTC is a raw profile text chunk (see [png-webp](png-webp.md)).
 
-### Old values don't stay
+### Scope of removal
 
-A write never leaves an old value in the file:
+Each edit applies to the selected standard. If both Exif and XMP hold
+coordinates, removing only Exif GPS leaves the XMP position visible to
+`ReadAll`. To remove the position from both, pass this to `SetMetadata`:
+
+```go
+mediameta.MetadataEdit{
+    Exif: &mediameta.ExifEdit{RemoveGPS: true},
+    XMP:  &mediameta.XMPEdit{RemoveGPS: true},
+}
+```
+
+This does not scrub every possible location reference. Check other
+fields, embedded media and sidecars separately before sharing a file.
+
+The writer handles the bytes it replaces as follows:
 
 - A new value that fits where the old one was is written over it, and
   the rest of that space is zeroed (Exif, PNG/WebP chunks, HEIF items)

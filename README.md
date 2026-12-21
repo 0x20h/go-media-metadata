@@ -132,8 +132,9 @@ change the IPTC-IIM title, keywords and description that mirror them.
 - **Never the source:** a write goes to the `io.Writer` you pass, or, for
   `Plan.Apply`, to the copy you pass. On an error that writer may hold
   part of a file, so rename it over the original only on success.
-- **No old values left behind:** replaced data is zeroed or not copied,
-  so a removed value (a GPS position, say) doesn't stay in the file.
+- **Replaced data:** the writer zeros or omits the bytes it replaces.
+  Other standards can still hold the same value. For example, removing
+  Exif GPS leaves XMP GPS intact. See [GPS removal](docs/api.md#scope-of-removal).
 
 ## Specifications
 
