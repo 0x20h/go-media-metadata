@@ -131,6 +131,29 @@ type xmpDoc struct {
 	// doc that nothing changes; nil otherwise.
 	descs      []*xmlNode
 	descScopes []scope
+	// trailer is what follows the packet's xpacket end instruction other
+	// than white space (a NUL terminator, as some writers add to a HEIF
+	// XMP item): not part of the packet, written back as it was.
+	trailer []byte
+}
+
+// splitXMPTrailer splits off what follows a packet's xpacket end
+// instruction (XMP Part 1 7.3.2: the packet ends with it), unless that's
+// only white space, which XML allows there.
+func splitXMPTrailer(packet []byte) (head, trailer []byte) {
+	i := bytes.Index(packet, []byte("<?xpacket end="))
+	if i < 0 {
+		return packet, nil
+	}
+	j := bytes.Index(packet[i:], []byte("?>"))
+	if j < 0 {
+		return packet, nil
+	}
+	cut := i + j + 2
+	if len(bytes.Trim(packet[cut:], " \t\r\n")) == 0 {
+		return packet, nil
+	}
+	return packet[:cut], packet[cut:]
 }
 
 func parseXMPDoc(packet []byte) (*xmpDoc, error) {
@@ -144,6 +167,7 @@ func parseXMPDocMode(packet []byte, keepSpace bool) (*xmpDoc, error) {
 	if len(packet) > maxXMP {
 		return nil, fmt.Errorf("%w: XMP of %d bytes", ErrUnsupported, len(packet))
 	}
+	packet, trailer := splitXMPTrailer(packet)
 	if !utf8.Valid(packet) {
 		return nil, fmt.Errorf("%w: XMP that isn't UTF-8", ErrMalformed)
 	}
@@ -151,7 +175,7 @@ func parseXMPDocMode(packet []byte, keepSpace bool) (*xmpDoc, error) {
 	if err != nil {
 		return nil, err
 	}
-	doc := &xmpDoc{nodes: nodes}
+	doc := &xmpDoc{nodes: nodes, trailer: trailer}
 	// rdf:RDF: at the top, or in x:xmpmeta (or x:xapmeta, its old name).
 	var find func(ns []*xmlNode, s scope, depth int) bool
 	find = func(ns []*xmlNode, s scope, depth int) bool {
@@ -503,8 +527,14 @@ const xmpPadding = 2048
 
 // serialize writes the document. With an xpacket end instruction, the
 // whitespace before it is the padding: sized so that the packet is
-// oldLen bytes where it fits, else xmpPadding bytes.
+// oldLen bytes where it fits, else xmpPadding bytes. A trailer after the
+// end instruction follows as it was.
 func (d *xmpDoc) serialize(oldLen int) []byte {
+	return append(d.serializePacket(oldLen-len(d.trailer)), d.trailer...)
+}
+
+// serializePacket is serialize without the trailer.
+func (d *xmpDoc) serializePacket(oldLen int) []byte {
 	end := -1
 	for i, n := range d.nodes {
 		if n.kind == procInstNode && n.target == "xpacket" && bytes.Contains(n.text, []byte("end=")) {

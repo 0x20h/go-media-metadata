@@ -203,15 +203,29 @@ destination.
   nothing: an in-place plan without patches.
 - **In place:** the plan is in place when every part is. Its patches then
   hold every byte any part changes, as the last part leaves it.
-- **Memory:** a part that changes the file's size is held in memory, the
-  file as it makes it, for the parts after it and for `WriteTo`. A part
-  in place is read through its patches, with no copy.
+- For an edit that cannot run in place, the planner buffers the resulting
+  file only if another part follows. The last part writes directly to the
+  destination. In-place parts are read through their patches.
 - **IPTC outside JPEG and PNG:** refused with `ErrUnsupported`. A PNG's
   IPTC is a raw profile text chunk (see [png-webp](png-webp.md)).
 
-### Old values don't stay
+### Scope of removal
 
-A write never leaves an old value in the file:
+Each edit applies to the selected standard. If both Exif and XMP hold
+coordinates, removing only Exif GPS leaves the XMP position visible to
+`ReadAll`. To remove the position from both, pass this to `SetMetadata`:
+
+```go
+mediameta.MetadataEdit{
+    Exif: &mediameta.ExifEdit{RemoveGPS: true},
+    XMP:  &mediameta.XMPEdit{RemoveGPS: true},
+}
+```
+
+This does not scrub every possible location reference. Check other
+fields, embedded media and sidecars separately before sharing a file.
+
+The writer handles the bytes it replaces as follows:
 
 - A new value that fits where the old one was is written over it, and
   the rest of that space is zeroed (Exif, PNG/WebP chunks, HEIF items)

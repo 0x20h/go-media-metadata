@@ -41,8 +41,8 @@ func SetMetadata(src io.ReaderAt, size int64, dst io.Writer, edit MetadataEdit) 
 // The plan is in place when every part is. Its patches are then every
 // byte any part changes, as the last part leaves it, so Apply on a copy
 // of the source gives what WriteTo gives. Otherwise WriteTo writes the
-// whole file. A part that changes the file's size is held in memory (the
-// file as it makes it) for the parts after it and for WriteTo.
+// whole file. A non-in-place edit buffers its output in memory only
+// when another edit follows it.
 func PlanMetadata(src io.ReaderAt, size int64, edit MetadataEdit) (*Plan, error) {
 	type part func(io.ReaderAt, int64) (*Plan, error)
 	var parts []part
@@ -63,7 +63,7 @@ func PlanMetadata(src io.ReaderAt, size int64, edit MetadataEdit) (*Plan, error)
 	inPlace := true
 	var changed [][2]int64 // the ranges in-place parts patched
 	var last *Plan
-	for _, plan := range parts {
+	for i, plan := range parts {
 		p, err := plan(view, n)
 		if err != nil {
 			return nil, err
@@ -77,6 +77,12 @@ func PlanMetadata(src io.ReaderAt, size int64, edit MetadataEdit) (*Plan, error)
 			continue
 		}
 		inPlace = false
+		// Only a subsequent edit needs a materialized view. The final
+		// plan streams its result directly to the caller's writer.
+		if i == len(parts)-1 {
+			n = p.NewSize
+			break
+		}
 		var b bytes.Buffer
 		b.Grow(int(p.NewSize))
 		if _, err := p.WriteTo(&b); err != nil {

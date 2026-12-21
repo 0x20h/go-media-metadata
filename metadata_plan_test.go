@@ -14,6 +14,33 @@ import (
 	"time"
 )
 
+func TestMetadataGPSRemovalScope(t *testing.T) {
+	gps := &GPS{Latitude: 12.34, Longitude: 56.78}
+	file := sequential(t, jpegFiles(t)["photo little"], MetadataEdit{
+		Exif: &ExifEdit{GPS: gps}, XMP: &XMPEdit{GPS: gps},
+	})
+	for _, both := range []bool{false, true} {
+		edit := MetadataEdit{Exif: &ExifEdit{RemoveGPS: true}}
+		if both {
+			edit.XMP = &XMPEdit{RemoveGPS: true}
+		}
+		var dst bytes.Buffer
+		if err := SetMetadata(bytes.NewReader(file), int64(len(file)), &dst, edit); err != nil {
+			t.Fatal(err)
+		}
+		m, err := ReadAll(bytes.NewReader(dst.Bytes()), int64(dst.Len()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := m.Errors.Err(); err != nil {
+			t.Fatal(err)
+		}
+		if m.Exif.GPS != nil || (m.XMP.GPS == nil) != both || (m.GPS == nil) != both {
+			t.Errorf("remove both = %t: Exif GPS %v, XMP GPS %v, summary GPS %v", both, m.Exif.GPS, m.XMP.GPS, m.GPS)
+		}
+	}
+}
+
 // combinedEdits are combined edits: every part, and one part alone.
 func combinedEdits(jpeg bool) map[string]MetadataEdit {
 	d := time.Date(2031, 7, 8, 9, 10, 11, 0, time.FixedZone("", 2*3600))
@@ -247,5 +274,29 @@ func TestPlanMetadataWithExifTool(t *testing.T) {
 		if e1 > e0 || w1 > w0 || m1 > m0 {
 			t.Errorf("%s: ExifTool validates it as %v (%v), the source as %v", name, a["Validate"], a["Warning"], r[0]["Validate"])
 		}
+	}
+}
+
+// Planning the last edit must not stream the whole file into a throwaway buffer.
+func TestPlanMetadataDefersFinalWrite(t *testing.T) {
+	file := append(jpegFiles(t)["photo little"], make([]byte, 1<<20)...)
+	e := MetadataEdit{XMP: &XMPEdit{Title: ptr("New title")}}
+	src := &rangeLog{r: bytes.NewReader(file)}
+	p, err := PlanMetadata(src, int64(len(file)), e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.InPlace {
+		t.Fatal("expected a growing edit")
+	}
+	var read int64
+	for _, rg := range src.ranges {
+		read += rg[1]
+	}
+	if read >= int64(len(file)) {
+		t.Errorf("planning read %d bytes for %d-byte file", read, len(file))
+	}
+	if !bytes.Equal(written(t, p), sequential(t, file, e)) {
+		t.Fatal("planned output differs from sequential edits")
 	}
 }
