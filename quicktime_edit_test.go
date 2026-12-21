@@ -608,3 +608,31 @@ func checkExifToolValidation(t *testing.T, name, before, after string) {
 		t.Errorf("%s: ExifTool's validation changed:\nbefore: %s\nafter: %s", name, w0, w1)
 	}
 }
+
+// A Keys keywords item can hold several data boxes. Replacing the list
+// must replace every value, while keeping unrelated boxes.
+func TestVideoReplaceMultipleKeywordValues(t *testing.T) {
+	first := refBox("data", be32(1), be32(0), []byte("lake"))
+	extra := refBox("free", []byte("keep me"))
+	// UTF-16BE "山🌊", including a surrogate pair.
+	last := refBox("data", be32(2), be32(0), []byte{0x5c, 0x71, 0xd8, 0x3c, 0xdf, 0x0a})
+	values := bytes.Join([][]byte{first, extra, last}, nil)
+	// Replace a single data box of the same size, leaving box offsets intact.
+	placeholder := strings.Repeat("x", len(values)-16)
+	o := qtbuild.Default()
+	o.Keys = append(o.Keys, qtbuild.KV{Key: keyKeywords, Value: placeholder})
+	file, _, _ := qtbuild.Build(o)
+	file = bytes.Replace(file, refBox("data", be32(1), be32(0), []byte(placeholder)), values, 1)
+	if got := readVideo(t, file).Keywords; !slices.Equal(got, []string{"lake", "山🌊"}) {
+		t.Fatalf("source keywords %q", got)
+	}
+	edit := VideoEdit{Keywords: &[]string{"forest", "café"}}
+	p, err := PlanVideoMetadata(bytes.NewReader(file), int64(len(file)), edit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := checkVideoEdit(t, file, edit, p)
+	if bytes.Contains(out, last) || bytes.Contains(out, first) || !bytes.Contains(out, extra) {
+		t.Error("old keyword data retained or unrelated box lost")
+	}
+}
