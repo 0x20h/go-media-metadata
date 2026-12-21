@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -948,6 +949,14 @@ func (k *keysNode) set(name, s string) error {
 	for j, c := range it.kids {
 		if c.typ == bmff.T("data") {
 			it.kids[j] = data
+			if name == keyKeywords {
+				// The reader combines all data boxes. The new list is
+				// already complete in the first, comma-separated value.
+				tail := slices.DeleteFunc(it.kids[j+1:], func(k *qtNode) bool {
+					return k.typ == bmff.T("data")
+				})
+				it.kids = it.kids[:j+1+len(tail)]
+			}
 			return nil
 		}
 	}
