@@ -194,3 +194,22 @@ func exifToolTaken(t *testing.T, e map[string]any) (Date, DateSource) {
 	}
 	return Date{}, SourceNone
 }
+
+func TestReadTakenPNGIPTC(t *testing.T) {
+	src := testPNG(t)
+	d := Date{Time: time.Date(2024, 2, 29, 23, 45, 6, 0, time.FixedZone("+05:30", 5*3600+30*60)), OffsetKnown: true, Precision: PrecisionSecond}
+	var dst bytes.Buffer
+	edit := MetadataEdit{IPTC: &IPTCEdit{DateCreated: &d}}
+	if err := SetMetadata(bytes.NewReader(src), int64(len(src)), &dst, edit); err != nil {
+		t.Fatal(err)
+	}
+	r, n := bytes.NewReader(dst.Bytes()), int64(dst.Len())
+	m, err := ReadAll(r, n)
+	if err != nil || m.Taken.Source != SourceIPTCDateCreated || !sameXMPDate(&m.Taken.Date, &d) {
+		t.Fatalf("ReadAll: %+v, %v", m.Taken, err)
+	}
+	got, err := ReadTaken(r, n)
+	if err != nil || got.Source != m.Taken.Source || !sameXMPDate(&got.Date, &d) {
+		t.Fatalf("ReadTaken: %+v, %v, want %+v", got, err, m.Taken)
+	}
+}
