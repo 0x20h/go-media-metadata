@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## v0.2.12 (2026-12-21)
+
+No breaking changes in the API. `HashImageData` of QuickTime reference
+movies changes once (see Changed).
+
 ### Changed
 
 - **`HashImageData` of a QuickTime reference movie** (#246): chunks
