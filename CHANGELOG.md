@@ -2,13 +2,17 @@
 
 ## Unreleased
 
-## v0.2.12 (2026-12-21)
+## v0.2.12 (2026-12-22)
 
 No breaking changes in the API. `HashImageData` of QuickTime reference
 movies changes once (see Changed).
 
 ### Changed
 
+- `PlanMetadata` (and `SetMetadata`): a last part that isn't in place is
+  no longer written to a buffer while planning; only a part with
+  another after it is. Planning a title edit of a large JPEG no longer
+  copies the file in memory (#248).
 - **`HashImageData` of a QuickTime reference movie** (#246): chunks
   whose data reference names another file are no longer hashed, because
   they aren't this file's image data. Before, they were read from this
@@ -19,6 +23,12 @@ movies changes once (see Changed).
 
 ### Fixed
 
+- `ReadTaken` takes a PNG's IPTC Date Created (raw profile), as
+  `ReadAll` already did. Before, a PNG with only an IPTC date read as
+  `SourceNone` (#251).
+- `SetVideoMetadata` replaces every value of a Keys keywords item that
+  has several data boxes. Before, only the first was replaced and the
+  old keywords stayed (#257).
 - An XMP packet followed by bytes after its xpacket end instruction (a
   NUL terminator, as some phones write a HEIF XMP item) reads without a
   repair, and an edit no longer fails on it (#254). What follows the end
