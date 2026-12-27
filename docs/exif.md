@@ -22,6 +22,12 @@ pages).
   the same time; for a scan it's when it was scanned.
 - **`GPS`:** latitude and longitude in signed decimal degrees, and the
   altitude when there is one. Nil without a valid position.
+- **`GPSTime`:** `GPSDateStamp` and `GPSTimeStamp`, in UTC: when the
+  receiver took its position. The zero time without both, or with an
+  impossible one. A device without a fresh position may write its last one
+  with that one's time, so it can be earlier than the photo. Setting or
+  removing the position keeps the stamps, as it keeps the GPS IFD's other
+  tags.
 - **`Camera`:** the camera, lens and exposure, read only (this package
   writes no capture data):
   - `Make` and `Model` from IFD0, `LensMake` and `LensModel` from the Exif

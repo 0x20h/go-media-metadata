@@ -54,6 +54,7 @@ type exiftoolFields struct {
 	GPSLatitude        *float64
 	GPSLongitude       *float64
 	GPSAltitude        *float64
+	GPSDateTime        string // Composite: the date and time stamps, with a Z
 }
 
 // ReadExif agrees with ExifTool on every file of the corpus. Runs where
@@ -72,7 +73,7 @@ func TestExifAgreesWithExifTool(t *testing.T) {
 	}
 	out, err := exec.Command(tool, "-j", "-n", "-q",
 		"-EXIF:Orientation", "-EXIF:DateTimeOriginal", "-EXIF:OffsetTimeOriginal", "-EXIF:SubSecTimeOriginal",
-		"-Composite:GPSLatitude", "-Composite:GPSLongitude", "-Composite:GPSAltitude", dir).Output()
+		"-Composite:GPSLatitude", "-Composite:GPSLongitude", "-Composite:GPSAltitude", "-Composite:GPSDateTime", dir).Output()
 	if err != nil {
 		t.Fatalf("exiftool: %v", err)
 	}
@@ -108,6 +109,16 @@ func TestExifAgreesWithExifTool(t *testing.T) {
 			t.Errorf("%s: offset known %v, ExifTool %q", name, x.OffsetKnown, e.OffsetTimeOriginal)
 		} else if x.OffsetKnown && x.DateTimeOriginal.Location().String() != strings.TrimSpace(e.OffsetTimeOriginal) {
 			t.Errorf("%s: offset %s, ExifTool %s", name, x.DateTimeOriginal.Location(), e.OffsetTimeOriginal)
+		}
+		var fix time.Time
+		if e.GPSDateTime != "" {
+			fix, err = time.Parse(exifDateLayout+"Z", e.GPSDateTime)
+			if err != nil {
+				t.Errorf("%s: ExifTool's GPSDateTime: %v", name, err)
+			}
+		}
+		if d := x.GPSTime.Sub(fix).Abs(); d > time.Millisecond {
+			t.Errorf("%s: GPS time %s, ExifTool %q", name, x.GPSTime, e.GPSDateTime)
 		}
 		if (x.GPS != nil) != (e.GPSLatitude != nil && e.GPSLongitude != nil) {
 			t.Errorf("%s: GPS %+v, ExifTool %v, %v", name, x.GPS, e.GPSLatitude, e.GPSLongitude)

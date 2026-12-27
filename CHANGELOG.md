@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Added
+
+- `Exif.GPSTime`: the Exif GPS date and time stamps, in UTC (when the
+  receiver took its position), in every format whose Exif is read.
+
 ## v0.2.12 (2026-12-22)
 
 No breaking changes in the API. `HashImageData` of QuickTime reference

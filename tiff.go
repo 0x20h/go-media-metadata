@@ -54,6 +54,12 @@ type Exif struct {
 
 	// GPS is where the photo was taken, nil without a valid position.
 	GPS *GPS
+	// GPSTime is when the receiver took its position: GPSDateStamp and
+	// GPSTimeStamp, in UTC, the zero time without both. It can be there
+	// without a position. A device without a fresh position may write its
+	// last one with that one's time, so GPSTime can be earlier than the
+	// photo, by hours or more.
+	GPSTime time.Time
 
 	// Camera is the camera, lens and exposure, read only.
 	Camera Camera
@@ -115,6 +121,8 @@ const (
 	tagGPSLongitude    = 4
 	tagGPSAltitudeRef  = 5
 	tagGPSAltitude     = 6
+	tagGPSTimeStamp    = 7
+	tagGPSDateStamp    = 0x1D
 )
 
 // TIFF field types read here, and the size of one value of each.
@@ -335,7 +343,8 @@ func (t tiffReader) exif(ifd func(uint32) map[uint16]field, first uint32) Exif {
 	x.Camera = t.camera(ifd0, exif)
 	if f, ok := ifd0[tagGPSIFD]; ok {
 		if off, ok := t.uint(f); ok && off != first {
-			x.GPS = t.gps(ifd(off))
+			g := ifd(off)
+			x.GPS, x.GPSTime = t.gps(g), t.gpsTime(g)
 		}
 	}
 	return x
@@ -506,6 +515,32 @@ func (t tiffReader) gps(g map[uint16]field) *GPS {
 		}
 	}
 	return p
+}
+
+// gpsTime reads GPSDateStamp ("YYYY:MM:DD", with "-" from some writers)
+// and GPSTimeStamp (hours, minutes and seconds as rationals), in UTC. An
+// impossible date or time (24:00, zeros for the date) is none.
+func (t tiffReader) gpsTime(g map[uint16]field) time.Time {
+	day, ok := ascii(g[tagGPSDateStamp])
+	if !ok || len(day) != len("YYYY:MM:DD") {
+		return time.Time{}
+	}
+	at, _, ok := parseExifDate(day + " 00:00:00")
+	if !ok {
+		return time.Time{}
+	}
+	v, ok := t.rationals(g[tagGPSTimeStamp], 3)
+	if !ok || len(v) != 3 {
+		return time.Time{}
+	}
+	h, m, s := v[0], v[1], v[2]
+	// The comparisons are false for NaN.
+	if !(h >= 0 && h < 24 && m >= 0 && m < 60 && s >= 0 && s < 60) || h != math.Trunc(h) || m != math.Trunc(m) {
+		return time.Time{}
+	}
+	// To the microsecond: past that is the float's rounding, not the file's.
+	return at.Add(time.Duration(h)*time.Hour + time.Duration(m)*time.Minute +
+		time.Duration(math.Round(s*1e6))*time.Microsecond)
 }
 
 // readXPTags reads IFD0's Windows tags: UTF-16 little-endian text in BYTE
