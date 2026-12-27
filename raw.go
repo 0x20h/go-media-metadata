@@ -320,7 +320,8 @@ func (c *cr3) exif() Exif {
 	}
 	if data, _, ok := c.tiff("CMT4"); ok {
 		if t, first, ok := newTIFF(data); ok {
-			x.GPS = t.gps(t.ifd(first))
+			g := t.ifd(first)
+			x.GPS, x.GPSTime = t.gps(g), t.gpsTime(g)
 		}
 	}
 	// CMT3 is Canon's maker note, a TIFF of its own: the lens's

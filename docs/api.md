@@ -15,7 +15,7 @@ never the image data.
 |---|---|
 | `ReadOrientation` | how the image is shown, 1 to 8 |
 | `ReadImageSize` | the size as stored, and with `Shown()` as shown |
-| `ReadExif` | orientation, date taken (with fraction and offset), GPS |
+| `ReadExif` | orientation, date taken (with fraction and offset), GPS position and time |
 | `ReadXMP` | the XMP packet's bytes, nil without one |
 | `ParseXMP` | title, description, keywords and rating of a packet |
 | `ReadComment` | a GIF's comment extensions |
