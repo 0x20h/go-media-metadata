@@ -1,11 +1,14 @@
 # Changelog
 
-## Unreleased
+## v0.2.13 (2026-12-27)
+
+No breaking changes in the API.
 
 ### Added
 
 - `Exif.GPSTime`: the Exif GPS date and time stamps, in UTC (when the
-  receiver took its position), in every format whose Exif is read.
+  receiver took its position), in every format whose Exif is read
+  (#259).
 
 ## v0.2.12 (2026-12-22)
 
